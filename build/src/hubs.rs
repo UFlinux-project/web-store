@@ -83,6 +83,7 @@ pub struct Rich {
     pub developer: Option<String>,
     pub icon: Option<String>,
     pub screenshots: Vec<String>,
+    pub featured_preview: Option<String>,
     pub runtime: Option<String>,
 }
 
@@ -519,6 +520,7 @@ fn flatpark_document(id: &str, text: &str) -> Option<Rich> {
         developer: Some("FlatPark".to_string()),
         icon: None,
         screenshots: Vec::new(),
+        featured_preview: None,
         runtime: None,
     })
 }

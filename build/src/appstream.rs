@@ -248,7 +248,13 @@ fn component(body: &str) -> Option<Rich> {
                     icon = Some(picked);
                 }
             }
-            "screenshots" => screenshots = screenshots_in(element.inner),
+            "screenshots" => {
+                screenshots = screenshots_in(element.inner);
+                found.featured_preview = children(element.inner)
+                    .into_iter()
+                    .filter(|item| item.name == "screenshot")
+                    .find_map(|item| screenshot(item.inner, true));
+            }
             _ => {}
         }
     }
@@ -288,16 +294,15 @@ fn screenshots_in(inner: &str) -> Vec<String> {
         if element.name != "screenshot" || picked.len() >= 3 {
             continue;
         }
-        if let Some(url) = screenshot(element.inner) {
+        if let Some(url) = screenshot(element.inner, false) {
             picked.push(url);
         }
     }
     picked
 }
 
-/// The one screenshot to show for a `<screenshot>`: the smallest copy at least 600 px
-/// across, which is the width the page has and the height a reader gets for free.
-fn screenshot(inner: &str) -> Option<String> {
+/// Use the largest published image for Discover and a smaller thumbnail for the detail gallery.
+fn screenshot(inner: &str, featured: bool) -> Option<String> {
     let mut best: Option<(u32, String)> = None;
     let mut fallback: Option<(u32, String)> = None;
     for element in children(inner) {
@@ -314,7 +319,13 @@ fn screenshot(inner: &str) -> Option<String> {
             .unwrap_or(0);
         let url = url.to_string();
         if width >= 600 {
-            if best.as_ref().is_none_or(|(wide, _)| width < *wide) {
+            if best.as_ref().is_none_or(|(wide, _)| {
+                if featured {
+                    width > *wide
+                } else {
+                    width < *wide
+                }
+            }) {
                 best = Some((width, url));
             }
         } else if fallback.as_ref().is_none_or(|(wide, _)| width > *wide) {

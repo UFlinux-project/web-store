@@ -172,13 +172,16 @@ main { min-width: 0; }
 .feature-0 { grid-row: span 2; }
 .feature-art { flex: 1 1 auto; display: grid; place-items: center; min-height: 68px; padding: 17px 18px 0; overflow: hidden; }
 .feature-0 .feature-art { min-height: 180px; }
-.feature-art .icon { width: 55px; height: 55px; }
-.feature-0 .icon { width: 94px; height: 94px; font-size: 1.7rem; }
-.feature-image { width: 100%; height: auto; max-height: clamp(245px, 19vw, 340px); object-fit: cover; object-position: top; border-radius: 8px; align-self: end; }
-.feature-copy { display: grid; gap: 4px; padding: 14px 18px 16px; }
+.feature-art .icon { width: 82px; height: 82px; }
+.feature-image { display: block; width: auto; height: auto; max-width: 100%; max-height: clamp(245px, 19vw, 340px); border-radius: 8px; align-self: end; }
+.feature:not(.feature-0) .feature-image { width: 100%; height: clamp(110px, 10vw, 170px); object-fit: cover; object-position: center; }
+.feature-copy { display: flex; align-items: center; gap: 12px; padding: 14px 18px 16px; }
+.feature-copy .icon { width: 36px; height: 36px; }
+.feature-0 .feature-copy .icon { width: 48px; height: 48px; }
+.feature-text { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .feature-copy strong { font-size: 1.1rem; line-height: 1.1; }
 .feature-0 .feature-copy strong { font-size: clamp(1.3rem, 4vw, 1.95rem); }
-.feature-copy > span, .card-summary { color: var(--muted); font-size: .84rem; line-height: 1.45; }
+.feature-text > span, .card-summary { color: var(--muted); font-size: .84rem; line-height: 1.45; }
 .cards {
   list-style: none; margin: 0; padding: 0;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 10px;
@@ -263,7 +266,8 @@ main { min-width: 0; }
   .site-header nav { grid-row: 3; }
   .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; gap: 8px; }
   .feature-0 { grid-column: 1 / -1; grid-row: auto; }
-  .feature-copy { padding: 11px; }
+  .feature-copy { padding: 11px; gap: 8px; }
+  .feature-copy .icon { width: 28px; height: 28px; }
   .feature-image { max-height: 180px; }
   .app-heading { grid-template-columns: auto minmax(0, 1fr); padding: 15px; gap: 12px; }
   .app-heading .icon { width: 58px; height: 58px; }

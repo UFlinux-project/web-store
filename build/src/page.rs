@@ -341,19 +341,20 @@ impl Page<'_> {
         let mut picks = shelf.rows.iter().filter_map(|index| rows.get(*index));
         let mut features = String::new();
         for (index, row) in picks.by_ref().take(3).enumerate() {
-            let screenshot = rich
-                .get(&row.id)
-                .and_then(|item| item.screenshots.first())
-                .filter(|_| index == 0);
+            let screenshot = rich.get(&row.id).and_then(|item| {
+                item.featured_preview
+                    .as_deref()
+                    .or_else(|| item.screenshots.first().map(String::as_str))
+            });
             let fallback = app_icon(row);
             let artwork = screenshot.map_or_else(
                 || fallback.clone(),
                 |url| format!(
-                    r#"<span class=feature-fallback>{fallback}</span><img class=feature-image src="{}" alt="" width=640 height=360 decoding=async referrerpolicy=no-referrer>"#,
+                    r#"<span class=feature-fallback>{fallback}</span><img class=feature-image src="{}" alt="" decoding=async referrerpolicy=no-referrer>"#,
                     esc(url)
                 )
             );
-            features.push_str(&format!(r#"<a class="feature feature-{index}" href="{path}" hx-get="{path}" hx-trigger=none hx-preload=mouseover><span class=feature-art>{artwork}</span><span class=feature-copy><strong>{}</strong><span>{}</span></span></a>"#,
+            features.push_str(&format!(r#"<a class="feature feature-{index}" href="{path}" hx-get="{path}" hx-trigger=none hx-preload=mouseover><span class=feature-art>{artwork}</span><span class=feature-copy>{fallback}<span class=feature-text><strong>{}</strong><span>{}</span></span></span></a>"#,
                 esc(&row.name), esc(&row.summary), path = page_path(&row.id)));
         }
         let remaining = picks
