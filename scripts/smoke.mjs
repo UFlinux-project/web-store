@@ -11,7 +11,7 @@
 // The DOM here is a handful of objects with the handful of names `web-sys` calls, and
 // the three classes it checks with `instanceof`. It is not a browser and does not try
 // to be: it answers "does the module start and draw", and nothing else.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const dist = resolve(import.meta.dirname, "..", "dist");
@@ -95,15 +95,26 @@ class Input extends dom(HTMLInputElement) {
 }
 
 const byId = new Map();
-for (const id of ["store-data", "query", "search", "status", "results", "more", "show-all"]) {
+for (const id of [
+  "store-data",
+  "query",
+  "search",
+  "status",
+  "results",
+  "more",
+  "show-all",
+  "shelves",
+]) {
   byId.set(id, id === "query" ? new Input(id) : new Node(id));
 }
 byId.get("store-data").textContent = JSON.stringify(state);
 byId.get("results").innerHTML = "<li>printed by the build</li>";
 
-const chips = [new Node("", "chip"), new Node("", "chip")];
+const chips = [new Node("", "chip"), new Node("", "chip"), new Node("chip-all", "chip")];
 chips[0].setAttribute("data-filter", "category:Network");
 chips[1].setAttribute("data-filter", "source:apk:community");
+// The real page's first chip, which offers the whole list and so carries no filter:
+// clicking it is how a person gets back to the page they started on.
 
 const document = {
   getElementById: (id) => byId.get(id) ?? null,
@@ -199,9 +210,27 @@ check(
   `fetched ${fetched}`,
 );
 check(
-  "the list was redrawn from the catalogue",
-  results.innerHTML.includes('class="row-link"'),
-  results.innerHTML.slice(0, 120),
+  "the front page's list is a grid of cards",
+  results.innerHTML.includes('class="card-link"') && results.classList.contains("cards"),
+  `${results.className}: ${results.innerHTML.slice(0, 160)}`,
+);
+check(
+  "every card links to a page the build wrote",
+  (() => {
+    const ids = [...results.innerHTML.matchAll(/href="app\/([^"]+)\.html"/g)].map((m) => m[1]);
+    return ids.length > 0 && ids.every((id) => existsSync(resolve(dist, "app", `${id}.html`)));
+  })(),
+  "a card that leads to a 404 is worse than no card",
+);
+check(
+  "the shelves are on screen while nobody has searched",
+  !byId.get("shelves").classList.contains("hidden"),
+  byId.get("shelves").className,
+);
+check(
+  "a card says where the program comes from, when that is a fact",
+  results.innerHTML.includes('class="badge"'),
+  results.innerHTML.slice(0, 200),
 );
 check(
   "the status line counts the list",
@@ -210,7 +239,7 @@ check(
 );
 const printed = rows();
 check(
-  "only a screen of rows is drawn",
+  "only a screen of cards is drawn",
   printed > 1 && printed <= state.shown,
   `drew ${printed} of ${state.shown}`,
 );
@@ -232,6 +261,11 @@ check(
   window.pushed.some((url) => url.includes("q=firefox")),
   JSON.stringify(window.pushed),
 );
+check(
+  "the shelves step aside for a search",
+  byId.get("shelves").classList.contains("hidden"),
+  byId.get("shelves").className,
+);
 
 // A chip click filters without a reload, and the page says which chip is in force.
 chips[1].dispatch("click");
@@ -239,12 +273,46 @@ await settle(400);
 check("a chip is marked as chosen", chips[1].classList.contains("chosen"), chips[1].className);
 check("the other chip is not", !chips[0].classList.contains("chosen"), chips[0].className);
 
-// Show all packages: the whole catalogue arrives, so a search may answer with a
-// package that is not an application.
+// Clearing the query and then taking the `All applications` chip puts the shelves back:
+// they answer "what should I look at", and a person who has asked to see everything
+// again is asking that question.
+byId.get("query").value = "";
+byId.get("query").dispatch("input");
+await settle(400);
+chips[2].dispatch("click");
+await settle(400);
+check(
+  "an erased search brings the shelves back",
+  !byId.get("shelves").classList.contains("hidden"),
+  byId.get("shelves").className,
+);
+check(
+  "the filter chips are off and the whole list is the one in force",
+  !chips[0].classList.contains("chosen") &&
+    !chips[1].classList.contains("chosen") &&
+    chips[2].classList.contains("chosen"),
+  chips.map((chip) => chip.className).join(" | "),
+);
+
+// Show all packages: the whole catalogue arrives, so the list becomes a list - a shared
+// library is not a program a person chooses, and a card would promise one.
 byId.get("show-all").dispatch("click");
 await settle(2000);
-check("every package was fetched", fetched.includes(state.all.split("/").pop()), `fetched ${fetched}`);
-check("a search over everything still draws", results.innerHTML.includes('class="row-link"'), status.textContent);
+check(
+  "every package was fetched",
+  fetched.includes(state.all.split("/").pop()),
+  `fetched ${fetched}`,
+);
+check(
+  "the same list is drawn as rows once it is everything",
+  results.innerHTML.includes('class="row-link"') && results.classList.contains("rows"),
+  `${results.className}: ${results.innerHTML.slice(0, 160)}`,
+);
+check(
+  "a row says what it costs and where it is from",
+  /to download/.test(results.innerHTML) || /version /.test(results.innerHTML),
+  results.innerHTML.slice(0, 200),
+);
 
 for (const failure of failures) console.error(`failed: ${failure}`);
 process.exit(failures.length === 0 ? 0 : 1);

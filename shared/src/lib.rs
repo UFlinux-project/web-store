@@ -15,10 +15,24 @@
 use std::collections::BTreeMap;
 
 pub use ufstore_catalog::EntryKind;
+use ufstore_core::ComponentId;
 
 pub mod index;
 pub mod rows;
 pub mod search;
+
+/// The catalogue's own key for a component id, which is what a row's `id` holds.
+///
+/// The desktop case-folds an id before filing an entry under it, so Flathub's
+/// `org.gimp.GIMP` is filed as `org.gimp.gimp` and the hub's capitals survive only in
+/// the offering's branch. Anything that looks a row up by id - a shelf's hand-written
+/// list, a hub's words for a detail page - has to fold the same way, or it misses every
+/// application whose id has a capital in it, which is most of Flathub.
+pub fn catalogue_key(raw: &str) -> String {
+    ComponentId::new(raw)
+        .map(|id| id.as_str().to_string())
+        .unwrap_or_else(|| raw.to_string())
+}
 
 /// One AppStream category, as the chip and the heading will show it.
 ///
@@ -124,12 +138,15 @@ impl Tile<'_> {
     ///
     /// A remote icon is inside `<img loading=lazy>` with the letters behind it
     /// as the background of last resort, so a dead link shows the monogram
-    /// rather than an empty square.
+    /// rather than an empty square. `referrerpolicy` is spelled out rather than
+    /// left to the site-wide header, because the picture is on somebody else's
+    /// server and the hub does not need to learn which page of ours it is on.
     pub fn html(&self) -> String {
         match self {
             Self::Remote(url) => format!(
                 "<span class=\"icon\" aria-hidden=\"true\"><img src=\"{}\" loading=\"lazy\" \
-                 width=\"48\" height=\"48\" alt=\"\"></span>",
+                 decoding=\"async\" referrerpolicy=\"no-referrer\" width=\"48\" height=\"48\" \
+                 alt=\"\"></span>",
                 esc(url)
             ),
             Self::Letters(letters) => format!(

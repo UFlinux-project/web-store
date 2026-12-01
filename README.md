@@ -16,6 +16,7 @@ install button it could not honour would be a promise the site does not keep.
 | `shared/` | The rows, the ranking rules and the sentences. Compiled into the generator and into the WebAssembly module, which is why the two cannot disagree. |
 | `build/` | `site-build`: reads Alpine's indexes, writes every page and both data files. |
 | `site/` | The browser module: the list, redrawn under a keystroke. |
+| `data/` | The front page's shelves and our own claims about which package is which application. Committed, because both are claims a diff can argue with. |
 | `assets/`, `static/` | The stylesheets, the artwork, `robots.txt` and `_headers`. |
 | `scripts/build.sh` | The build, as Cloudflare's builder runs it: wasm-pack, then the generator. |
 | `scripts/rust.sh` | Installs rustup under `target/` when the machine has no Rust. Pages' build image is such a machine. |
@@ -41,29 +42,42 @@ npm run build     # wasm-pack, then site-build into dist/
 npm run serve     # http://localhost:8080
 ```
 
-The build needs HTTPS access to Alpine's `main` and `community` indexes for `x86_64`, and
-to the applications overlay in this repository. It prints what it did:
+The build needs HTTPS access to Alpine's `main`, `community` and `uflinux` indexes for
+`x86_64`, to the applications overlay in this repository, and to the two flatpak hubs:
+Flathub's catalogue file and FlatPark's ref list and pages. A hub that cannot be reached
+warns rather than fails, and the page says which one. The build prints what it did:
 
 ```
-catalogue: 28663 entries - 248 applications, 4236 system tools, 24179 components
-assets: applications 96 KB (27 KB gzipped), all packages 8415 KB (1787 KB gzipped)
-index.html: 22 KB
-search over 28663 rows: one word 2 ms, two words 1 ms, no match 1 ms
-the same search over the 248 applications a page starts with: 18 us
-catalogue from 1 December 2026
+catalogue: 32359 entries - 3885 applications, 4238 system tools, 24236 components
+  apk:community: 22,694 rows
+  apk:main: 5,964 rows
+  apk:uflinux: 35 rows
+  apk:uflinux-apps: 47 rows
+  flatpak:flathub: 3,262 rows
+  flatpak:flatpark: 357 rows
+assets: applications 4105 KB (1376 KB gzipped), all packages 12443 KB (3141 KB gzipped)
+pages: 3885 application pages, 3974 files in the deploy
+index.html: 48 KB
+search over 32359 rows: one word 6 ms, two words 2 ms, no match 1 ms
+the same search over the 3885 applications a page starts with: 225 us
 ```
 
 Those numbers are budgets, in `check_budgets`, and a build that exceeds one fails rather
-than warns: 40 KB of HTML, 400 KB of gzipped applications, 3 MB of gzipped catalogue. The
-timings are not a budget but they are the reason the search lives in the browser: a scan
-of every row costs a few milliseconds, so there is no index to build, no index to keep
-fresh, and nothing to invalidate when the catalogue changes.
+than warns: 60 KB of HTML, 1.6 MB of gzipped applications, 3.6 MB of gzipped catalogue,
+19,000 files. Each figure has today's measurement next to it in the source, because a
+budget nobody measured is a number somebody typed. The timings are not a budget but they
+are the reason the search lives in the browser: a scan of every row costs a few
+milliseconds, so there is no index to build, no index to keep fresh, and nothing to
+invalidate when the catalogue changes.
 
 ## What the site is made of
 
-- `index.html` - the applications, the first screen of them printed by the build, the rest
-  one fetch away. This is the page a person lands on and it is complete without JavaScript.
-- `app/<id>.html` - one page per application, with the install command.
+- `index.html` - the shelves, then the applications: the first screen of cards printed by
+  the build, the rest one fetch away. This is the page a person lands on and it is complete
+  without JavaScript.
+- `app/<id>.html` - one page per application: upstream's own description and screenshots
+  when a hub published them, the install commands, the licence, the runtime it needs, and a
+  link to the hub's page for anyone on another system.
 - `category/<id>/` and `source/<key>/` - one page per chip, so a chip is a link that works
   before any script runs and can be pasted to somebody.
 - `all/` - every package, fetched only when *Show all packages* is clicked.
@@ -77,8 +91,26 @@ fresh, and nothing to invalidate when the catalogue changes.
 Search is a scan of the rows in memory, with the desktop's rules: a word in a name is
 worth more than a word in a description, a prefix counts, a phrase counts for more than
 its words, every typed word has to appear somewhere, and accents are not required to find
-a name that has them. Alpine publishes no categories, so the chips are repositories; if a
-future index does carry categories, they take their place with no change here.
+a name that has them. The chips are AppStream categories, which the flatpak hubs publish
+and Alpine's indexes do not; a catalogue with no categories at all falls back to the
+repositories, and a chip row prints the dozen biggest either way.
+
+## Where the hubs' words come from
+
+Flathub publishes its whole AppStream catalogue as one 11 MB file, so the build reads that
+one file rather than asking about four thousand applications one at a time - which is both
+polite and the difference between a twenty-second build and one that runs out of the time
+a deployment is allowed. FlatPark publishes a ref list and no metadata file, so its words
+come from its own pages, three hundred and sixty of them, eight at a time.
+
+Both hub fetches warn rather than fail, and both are checked: a source that answers with
+far fewer rows than it did yesterday is an error, because the difference between *Flathub
+is having a day* and *we changed the URL* is the difference between a warning and a site
+that lost three thousand applications in silence.
+
+Pictures are hot-linked from the hubs' own CDN rather than copied, with `loading=lazy` and
+`referrerpolicy=no-referrer`, and a URL from any other host is dropped at build time: the
+picture is worth less than the promise that these pages talk only to us and to that CDN.
 
 ## No indexing, no third party
 
@@ -89,10 +121,11 @@ copy of an index a search engine would rather read live.
 Every URL the build emits is relative and there is no canonical link, so one artefact
 works on a preview hostname, on `web-store.pages.dev`, and on `store.uflinux.org` without
 being rebuilt. A page asks nothing of a third party: no font, no analytics, no CDN. The
-only requests are for the site's own files, and `Content-Security-Policy` in
-`_headers` says so in the same words: `default-src 'self'`, no `font-src`, `frame-ancestors
-'none'`, and a `form-action` that allows exactly one destination - the package browser, which
-is where the search box posts when there is no JavaScript to answer it here.
+only requests are for the site's own files and for the hubs' icons and screenshots, and
+`Content-Security-Policy` in `_headers` says so in the same words: `default-src 'self'`,
+`img-src 'self' https://dl.flathub.org`, no `font-src`, `frame-ancestors 'none'`, and a
+`form-action` that allows exactly one destination - the package browser, which is where the
+search box posts when there is no JavaScript to answer it here.
 
 ## Deploying
 

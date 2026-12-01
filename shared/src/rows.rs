@@ -54,10 +54,15 @@ pub struct RowText<'a> {
 /// desktop says "12.3 MB to download" is the sort of difference nobody notices
 /// and everybody trusts less.
 pub fn version_line(version: &str, download_size: u64, origin: &str) -> String {
-    format!(
-        "version {version} · {} to download · {origin}",
-        human_bytes(download_size)
-    )
+    // A hub's own metadata publishes no size - the ostree summary carries a checksum
+    // and a timestamp and nothing else - so zero means *nobody knows*, and a row that
+    // said `0 B to download` would be a row inventing a number to look complete.
+    let size = if download_size == 0 {
+        String::new()
+    } else {
+        format!("{} to download · ", human_bytes(download_size))
+    };
+    format!("version {version} · {size}{origin}")
 }
 
 /// One row of the list, as the list shows it.
@@ -84,11 +89,71 @@ pub fn row_html(row: RowText<'_>) -> String {
     )
 }
 
+/// Everything a card prints: less than a row, on purpose.
+pub struct CardText<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub summary: &'a str,
+    /// The icon area, already markup: see [`crate::Tile::html`].
+    pub tile: &'a str,
+    /// The one badge, from [`provenance`], or `None` for no badge.
+    pub badge: Option<&'a str>,
+}
+
+/// One card of the grid.
+///
+/// The whole card is the link, as in [`row_html`]: a card with a link inside it is
+/// markup a browser has to rescue and a screen reader announces twice.
+pub fn card_html(card: CardText<'_>) -> String {
+    let page = page_path(card.id);
+    let summary = if card.summary.is_empty() {
+        String::new()
+    } else {
+        format!("<span class=\"card-summary\">{}</span>", esc(card.summary))
+    };
+    let badge = match card.badge {
+        Some(label) => format!("<span class=\"badge\">{}</span>", esc(label)),
+        None => String::new(),
+    };
+    format!(
+        "<li class=\"card\"><a class=\"card-link\" href=\"{page}\">{tile}\
+         <span class=\"card-name\">{name}</span>{badge}{summary}</a></li>",
+        tile = card.tile,
+        name = esc(card.name),
+    )
+}
+
+/// The one badge a card is allowed, and only when provenance is a fact worth spending
+/// a badge on.
+///
+/// Three cases qualify. Our own applications, because a storefront that hides which
+/// programs it writes itself is not telling you anything about itself. An entry offered
+/// both ways, because the choice is real and the card is where you learn to look for it.
+/// And an entry that is only a hub's, because *sandboxed, from somebody else* changes
+/// what installing means. Everything else - the twenty thousand Alpine packages - gets
+/// nothing: a badge every card wears is a badge nobody reads, and a grid that says
+/// *Alpine Linux* ninety times is a storefront saying *Android* on every tile.
+pub fn provenance(row: &Row) -> Option<String> {
+    if row.source == "apk:uflinux-apps" {
+        return Some("From the project".to_string());
+    }
+    if row.also_flatpak().is_some() {
+        return Some("Two ways to install".to_string());
+    }
+    if row.is_apk() {
+        return None;
+    }
+    // A hub's own row: the hub's name is the interesting fact, and `row.origin`
+    // already carries it in the store's own words.
+    (!row.origin.is_empty()).then(|| row.origin.clone())
+}
+
 /// The file an entry's page is written to, relative to the site root.
 ///
 /// Component ids are already lowercase and dotted or hyphenated, so the only
 /// characters that need replacing are the ones a path cannot carry. Nothing else
-/// is mangled: `org.gimp.GIMP` becomes `org.gimp.GIMP.html`, which a person
+/// is mangled: Flathub's `org.gimp.GIMP` is filed under `org.gimp.gimp` and so becomes
+/// `org.gimp.gimp.html`, which a person
 /// reading a URL can recognise.
 pub fn page_path(id: &str) -> String {
     let safe: String = id
@@ -190,7 +255,7 @@ pub fn filters(rows: &[Row]) -> Vec<Filter> {
         .map(|(key, count)| Filter {
             token: crate::search::in_source(&key),
             directory: format!("source/{}", key.replace(':', "-")),
-            label: source_label(&key),
+            label: source_word(&key),
             count,
         })
         .collect();
@@ -203,23 +268,45 @@ pub fn filters(rows: &[Row]) -> Vec<Filter> {
     ordered
 }
 
-/// A source key as a person would write it: `apk:main` is Alpine's `main`.
-fn source_label(key: &str) -> String {
+/// A source key as a person would write it: `apk:main` is Alpine's `main`,
+/// `flatpak:flathub` is Flathub. Public because a detail page names the hub an entry
+/// comes from, and a page that printed `flatpak:flathub` would be printing a key.
+pub fn source_word(key: &str) -> String {
     let tail = key.rsplit(':').next().unwrap_or(key);
     match tail {
         "main" | "community" | "testing" => format!("Alpine {tail}"),
+        "flathub" => "Flathub".to_string(),
+        "flatpark" => "FlatPark".to_string(),
+        "uflinux" => "UFlinux system".to_string(),
+        "uflinux-apps" => "UFlinux apps".to_string(),
         other => crate::title_case(other),
     }
 }
+
+/// How many chips a row is allowed to be.
+///
+/// Flathub alone brings seventy AppStream categories, and a strip of seventy chips is
+/// not navigation, it is the list again with extra steps. The dozen biggest are what a
+/// reader would pick; the rest stay reachable by search and by URL, and a category page
+/// still prints its own chip whatever its size.
+const MAX_CHIPS: usize = 12;
 
 /// The whole chip row: `All applications` first, then one chip per filter.
 ///
 /// Empty when there is nothing to offer. One filter is also nothing to offer: a
 /// chip that can only say "the list you are looking at" is a button that does
-/// nothing, and a row of two chips saying the same number twice is worse.
+/// nothing, and a row of two chips saying the same number twice is worse. At most
+/// [`MAX_CHIPS`] filters are printed, plus the page's own.
 pub fn chips(prefix: &str, filters: &[Filter], total: usize, selected: Option<&str>) -> String {
     if filters.len() < 2 {
         return String::new();
+    }
+    let mut shown: Vec<&Filter> = filters.iter().take(MAX_CHIPS).collect();
+    if let Some(token) = selected.filter(|token| !shown.iter().any(|filter| &filter.token == token))
+    {
+        // A page's own chip, however small its category. A category page that does not
+        // show which category it is would be a page that does not know what it is.
+        shown.extend(filters.iter().find(|filter| filter.token == token));
     }
     let mut entries: Vec<(Option<String>, String, String, usize)> = Vec::new();
     entries.push((
@@ -228,7 +315,7 @@ pub fn chips(prefix: &str, filters: &[Filter], total: usize, selected: Option<&s
         "All applications".to_string(),
         total,
     ));
-    for filter in filters {
+    for filter in shown {
         entries.push((
             Some(filter.token.clone()),
             format!("{prefix}{}/", filter.directory),
@@ -249,14 +336,61 @@ pub fn chips(prefix: &str, filters: &[Filter], total: usize, selected: Option<&s
 }
 
 /// The box where the desktop would have an Install button.
-pub fn install_html(package: &str) -> String {
-    let command = format!("apk add {package}");
+///
+/// One command for a package, one for a flatpak, two for an application the catalogue
+/// knows both ways - and the two-commands case is the reason the box is a list rather
+/// than a sentence: the choice is real, and a page that picked for you would be the site
+/// guessing what you wanted.
+///
+/// Under them, the deep link. It is the difference between a mirror and a storefront -
+/// a link that raises `uflinux-software` on this application - and it goes *under* the
+/// command and not in its place, because on a machine without the handler it does
+/// nothing at all, and a page that dressed it as the primary action would be the first
+/// thing on this site to lie about what it offers.
+pub fn install_html(row: &Row) -> String {
+    let mut commands: Vec<String> = Vec::new();
+    if row.is_apk() {
+        commands.push(format!("apk add {}", row.package));
+    }
+    for (key, package) in row.flatpak_offerings() {
+        commands.push(format!("flatpak install {} {}", remote_name(key), package));
+    }
+    let lines = commands
+        .iter()
+        .map(|command| {
+            format!(
+                "<span class=\"command\"><code>{}</code><button type=\"button\" class=\"copy\" \
+                 data-copy=\"{}\">Copy</button></span>",
+                esc(command),
+                esc(command),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("");
     format!(
-        "<p class=\"install\"><code>{}</code><button type=\"button\" class=\"copy\" \
-         data-copy=\"{}\">Copy</button></p>",
-        esc(&command),
-        esc(&command),
+        "<div class=\"install\">{lines}<p class=\"raise\">\
+         <a href=\"uflinux://install/{id}\">Open in Software</a> on a machine running UFlinux.</p>\
+         </div>",
+        lines = lines,
+        id = attr(&row.id),
     )
+}
+
+/// `flatpak:flathub` as the word `flatpak install` wants: `flathub`.
+fn remote_name(key: &str) -> &str {
+    key.rsplit(':').next().unwrap_or(key)
+}
+
+/// The command a page prints for one row, in words the terminal accepts.
+pub fn install_commands(row: &Row) -> Vec<String> {
+    let mut commands = Vec::new();
+    if row.is_apk() {
+        commands.push(format!("apk add {}", row.package));
+    }
+    for (key, package) in row.flatpak_offerings() {
+        commands.push(format!("flatpak install {} {}", remote_name(key), package));
+    }
+    commands
 }
 
 /// Escapes a value that goes in a URL query.
@@ -286,13 +420,13 @@ pub fn tile_html(tile: &Tile<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::Row;
+    use crate::index::{Alternative, Row};
     use crate::search::in_category;
     use ufstore_catalog::EntryKind;
 
     /// A row with no words indexed, which is enough for a filter or a chip.
     fn row(name: &str, summary: &str, category: Option<&str>) -> Row {
-        Row::for_test(
+        Row::stub(
             name,
             summary,
             EntryKind::Application,
@@ -368,6 +502,38 @@ mod tests {
     }
 
     #[test]
+    fn a_hundred_categories_are_a_wall_of_chips_so_the_row_prints_a_dozen() {
+        let offered: Vec<Filter> = (0..70)
+            .map(|index| Filter {
+                token: format!("category:Cat{index}"),
+                label: format!("Category {index}"),
+                directory: format!("category/Cat{index}"),
+                count: 1000 - index,
+            })
+            .collect();
+        let html = chips("./", &offered, 4000, None);
+        assert_eq!(
+            html.matches("<a class=\"chip").count(),
+            MAX_CHIPS + 1,
+            "the row, plus All applications: {html}"
+        );
+        assert!(html.contains("Category 0"), "the biggest are printed");
+        assert!(
+            !html.contains("Category 20"),
+            "and a category nobody reaches from the row is a page, not a chip"
+        );
+        // A small category's own page still knows which page it is.
+        let small = chips("./", &offered, 4000, Some("category:Cat69"));
+        assert!(small.contains("category/Cat69"), "{small}");
+        assert!(small.contains("class=\"chip chosen\""), "marked as chosen");
+        assert_eq!(
+            small.matches("<a class=\"chip").count(),
+            MAX_CHIPS + 2,
+            "the dozen, the page's own, and All applications"
+        );
+    }
+
+    #[test]
     fn a_catalogue_with_no_categories_offers_its_repositories_instead() {
         let rows = vec![row("Firefox", "browser", None), row("GIMP", "images", None)];
         let offered = filters(&rows);
@@ -402,5 +568,135 @@ mod tests {
     fn a_query_value_is_escaped_for_a_url() {
         assert_eq!(attr("Sound and video"), "Sound+and+video");
         assert_eq!(attr("C++"), "C%2B%2B");
+    }
+
+    /// A row built for the card tests, because a badge depends on fields the search
+    /// tests never set.
+    fn card_row(source: &str, also: &[&str], origin: &str) -> Row {
+        let mut row = row("GIMP", "Image editor", None);
+        row.source = source.to_string();
+        // The chosen offering's own name: a package name for an apk row, the hub's ref
+        // for a hub row, because that is what the install command prints.
+        if !source.starts_with("apk:") {
+            row.package = format!("{}/x86_64/stable", row.id);
+        }
+        row.also = also
+            .iter()
+            .map(|key| Alternative {
+                source: (*key).to_string(),
+                // A test row's hub spells the id the way the test wrote it, capitals and
+                // all: that spelling is the whole reason this field exists.
+                package: row.id.clone(),
+            })
+            .collect();
+        row.origin = origin.to_string();
+        row
+    }
+
+    #[test]
+    fn an_install_command_names_the_ref_the_hub_publishes_not_the_catalogue_s_key() {
+        let mut row = card_row("apk:main", &["flatpak:flathub"], "Alpine Linux");
+        // The catalogue files the entry under a case-folded key; the hub's ref keeps the
+        // capitals, and `flatpak install` asks the repository for the ref.
+        row.id = "org.gimp.gimp".to_string();
+        row.also[0].package = "org.gimp.GIMP".to_string();
+        let html = install_html(&row);
+        assert!(
+            html.contains("flatpak install flathub org.gimp.GIMP"),
+            "a command built from the key installs nothing: {html}"
+        );
+        assert!(
+            html.contains("uflinux://install/org.gimp.gimp"),
+            "and the deep link uses the key, which is what the desktop looks up: {html}"
+        );
+    }
+
+    #[test]
+    fn a_card_carries_the_name_the_summary_and_nothing_else_but_the_badge() {
+        let html = card_html(CardText {
+            id: "org.gimp.GIMP",
+            name: "GIMP",
+            summary: "Image editor",
+            tile: "<i/>",
+            badge: Some("Two ways to install"),
+        });
+        assert!(html.contains("href=\"app/org.gimp.GIMP.html\""), "{html}");
+        assert!(html.contains("class=\"card-name\">GIMP</span>"));
+        assert!(html.contains("class=\"card-summary\">Image editor</span>"));
+        assert!(html.contains("class=\"badge\">Two ways to install</span>"));
+        assert!(
+            !html.contains("version"),
+            "a card that states a version is a row with more room: {html}"
+        );
+        assert!(!html.contains("MiB"), "and no size either");
+    }
+
+    #[test]
+    fn a_card_with_no_badge_prints_no_empty_badge() {
+        let html = card_html(CardText {
+            id: "pkg.htop",
+            name: "htop",
+            summary: "",
+            tile: "<i/>",
+            badge: None,
+        });
+        assert!(!html.contains("badge"), "{html}");
+        assert!(!html.contains("card-summary"), "and no empty summary line");
+    }
+
+    #[test]
+    fn a_badge_is_only_worn_when_provenance_is_a_fact() {
+        assert_eq!(
+            provenance(&card_row("apk:uflinux-apps", &[], "UFLinux apps")).as_deref(),
+            Some("From the project"),
+            "a storefront says which programs it writes itself"
+        );
+        assert_eq!(
+            provenance(&card_row("apk:main", &["flatpak:flathub"], "Alpine Linux")).as_deref(),
+            Some("Two ways to install")
+        );
+        assert_eq!(
+            provenance(&card_row("flatpak:flathub", &[], "Flathub")).as_deref(),
+            Some("Flathub"),
+            "sandboxed, from somebody else, is worth saying"
+        );
+        assert_eq!(
+            provenance(&card_row("apk:main", &[], "Alpine Linux")),
+            None,
+            "and a badge every card wears is a badge nobody reads"
+        );
+    }
+
+    #[test]
+    fn an_entry_offered_two_ways_prints_both_commands_and_one_deep_link() {
+        let html = install_html(&card_row("apk:main", &["flatpak:flathub"], "Alpine Linux"));
+        assert!(html.contains("apk add example"));
+        assert!(html.contains("flatpak install flathub pkg.example"));
+        assert_eq!(
+            html.matches("uflinux://install/").count(),
+            1,
+            "one link, whatever the number of commands: {html}"
+        );
+        assert!(html.contains("Open in Software"));
+    }
+
+    #[test]
+    fn a_hub_only_row_prints_the_hub_s_own_install_command() {
+        let html = install_html(&card_row("flatpak:flatpark", &[], "FlatPark"));
+        assert!(
+            html.contains("flatpak install flatpark pkg.example"),
+            "the remote's short name, not its source key: {html}"
+        );
+        assert!(!html.contains("apk add"), "there is no package to add");
+    }
+
+    #[test]
+    fn a_size_nobody_knows_is_left_out_rather_than_invented() {
+        assert_eq!(
+            version_line("3.5", 0, "Flathub"),
+            "version 3.5 · Flathub",
+            "the hubs publish no size"
+        );
+        assert!(version_line("3.5", 1024, "Alpine").contains("to download"));
     }
 }

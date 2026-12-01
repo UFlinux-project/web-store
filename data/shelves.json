@@ -1,0 +1,44 @@
+{
+  "_comment": [
+    "What the front page claims about itself. A shelf is either a rule over the",
+    "catalogue (`pick`) or a list somebody wrote (`ids`); both are resolved by the",
+    "build, which prints a note for an id that is not in the catalogue today and",
+    "drops a shelf that resolves to fewer than four cards. A shelf whose every id",
+    "is gone is an error, because that is a file that stopped describing the",
+    "catalogue rather than a hub having a day. Ids are written the way the hub",
+    "spells them: the build folds them to the catalogue's own key before looking.",
+    "",
+    "There is no popularity shelf, because nothing here knows what is popular: the",
+    "site sets no cookie, loads nothing third-party and counts no installs. A shelf",
+    "is therefore either a fact about the catalogue or a claim somebody made, and",
+    "this file is where the claim is written down so a diff can argue with it."
+  ],
+  "schema": 1,
+  "shelves": [
+    {
+      "id": "ours",
+      "title": "Made by the project",
+      "subtitle": "The applications UFLinux builds and ships in its own repository",
+      "pick": { "source": "apk:uflinux-apps" }
+    },
+    {
+      "id": "both",
+      "title": "Two ways to install",
+      "subtitle": "A package and a sandboxed flatpak, the same version, your choice",
+      "pick": { "also": "flatpak" }
+    },
+    {
+      "id": "hand",
+      "title": "Worth a look",
+      "subtitle": "Chosen by hand, from everything the store can offer",
+      "ids": [
+        "org.mozilla.firefox",
+        "org.gimp.GIMP",
+        "org.videolan.VLC",
+        "org.audacityteam.Audacity",
+        "app.devsuite.Ptyxis",
+        "org.gnome.TextEditor"
+      ]
+    }
+  ]
+}

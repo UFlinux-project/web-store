@@ -48,17 +48,20 @@
 .line { margin: 0; font-size: .82rem; color: #9d9d9d; }
 
 .install {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  display: grid;
+  gap: 8px;
   margin: 26px 0;
   padding: 14px 16px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 9px;
-  max-width: 46ch;
+  max-width: 52ch;
 }
+/* One command per line, the button pushed to the right edge of its own command: an
+ * entry offered two ways prints two commands, and a reader needs to see that they
+ * belong together rather than as two boxes that look like alternatives to something
+ * else on the page. */
+.install .command { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .install code { font-size: .95rem; color: #eaeaea; }
 .install .copy {
   margin-left: auto;
@@ -72,6 +75,45 @@
   cursor: pointer;
 }
 .install .copy:hover { border-color: var(--accent); color: #fff; }
+/* The deep link goes under the command, not above it: the command works today, on any
+ * machine with flatpak or apk, while `uflinux://` needs this project's desktop. */
+.install .raise { margin: 2px 0 0; font-size: .8rem; }
+.install .raise a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+.shots {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 0 10px;
+  scroll-snap-type: x proximity;
+}
+.shots img {
+  flex: 0 0 auto;
+  height: 220px;
+  width: auto;
+  max-width: 80vw;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #111;
+  scroll-snap-align: start;
+}
+
+/* Upstream's own words, filtered by the build. Sized to be read rather than to look
+ * like the hub's page: the page already has our header, and a description that keeps
+ * another site's measure and leading reads as an advert pasted in. */
+.description { max-width: 74ch; font-size: .98rem; color: #dedede; }
+.description p, .description li { line-height: 1.75; }
+.description ul, .description ol { padding-left: 22px; }
+.description code { background: var(--panel); padding: 1px 5px; border-radius: 4px; }
+.description pre {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: .85rem;
+}
+.description a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 
 .facts { border-collapse: collapse; font-size: .9rem; margin-top: 6px; }
 .facts th { text-align: left; vertical-align: baseline; font-weight: 400; color: #8f8f8f; padding: 9px 26px 9px 0; white-space: nowrap; }

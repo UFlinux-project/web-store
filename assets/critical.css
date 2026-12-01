@@ -115,6 +115,63 @@ main { max-width: 1180px; margin: auto; padding: 0 24px 90px; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .row { border-bottom: 1px solid var(--line); }
 .row:first-child { border-top: 1px solid var(--line); }
+
+/* The grid. The page a person lands on is cards, so this is in the inlined sheet and
+ * not in the deferred one: a storefront whose tiles arrive half a second late is a
+ * page that reflows under the reader's eyes.
+ *
+ * One badge per card, and a quiet one. Most of these cards are a hub's, so a filled
+ * pill would put three thousand highlights on one screen. */
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+.card-link {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  align-items: center;
+  gap: 3px 14px;
+  min-height: 84px;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.card-link:hover { background: var(--raised); border-color: #5f5f5f; }
+.card-link .icon { grid-row: 1 / span 3; width: 52px; height: 52px; border-radius: 12px; }
+.card-name {
+  font-size: .98rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.badge {
+  justify-self: start;
+  font-size: .64rem;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 2px 8px;
+}
+.card-summary {
+  font-size: .8rem;
+  color: var(--muted);
+  max-height: 3.3em;
+  overflow: hidden;
+}
+
+.shelf { padding: 28px 0 0; }
+.shelf h2 { font-size: 1.3rem; letter-spacing: -.025em; font-weight: 500; margin: 0 0 4px; }
+.shelf > p { font-size: .86rem; margin: 0; max-width: 74ch; }
+.shelf-grid { padding: 14px 0 0; }
+.warn { color: #e0b74f; }
 .row-link {
   display: flex;
   align-items: center;
@@ -179,5 +236,10 @@ footer small { flex-basis: 100%; color: #adadad; font-size: .7rem; }
   main { padding: 0 18px 60px; }
   .row-line { white-space: normal; }
   .capsule { display: none; }
+  /* Two columns on a phone: the name is the thing being scanned, so the summary gets
+   * one line and the rest of it goes. */
+  .cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .card-link { padding: 12px; }
+  .card-summary { max-height: 1.7em; }
   footer { padding: 26px 18px; }
 }

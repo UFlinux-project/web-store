@@ -199,7 +199,7 @@ mod tests {
         push_run(&mut run, IN_NAME, &name_words);
         push_run(&mut run, IN_TERMS, &terms);
         push_run(&mut run, IN_SUMMARY, &summary_words);
-        Row::for_test(name, summary, kind, category, run)
+        Row::stub(name, summary, kind, category, run)
     }
 
     fn rows(list: Vec<Row>) -> Rows {

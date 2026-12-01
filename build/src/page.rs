@@ -76,23 +76,26 @@ pub fn document(
     )
 }
 
-/// The page a person lands on: chips, the first rows, and the search box.
-pub fn index(rows: &[&Row], chips: &str, report: &Report, state: &str) -> String {
+/// The page a person lands on: the shelves, the grid, and the search box.
+///
+/// `shelves` is the already-rendered front-page sections, from [`shelves_html`], and may
+/// be empty. It is markup rather than data because the page builder is the only thing
+/// that knows how a shelf is laid out, and a `Vec<Shelf>` passed here would mean the
+/// layout living in two files.
+pub fn index(rows: &[&Row], shelves: &str, chips: &str, report: &Report, state: &str) -> String {
     let body = list_page(
         &List {
             rows,
             chips,
-            heading: "Applications",
-            lede: "What <em>uflinux-software</em> on the desktop shows you, in a browser: \
-                   the same list, in the same order, ranked by the same rules. Nothing here \
-                   is a download - the page tells you the command to run instead.",
-            built: &format!(
-                "Catalogue from {} &middot; Alpine 3.24 <code>main</code> and \
-                 <code>community</code>",
-                date(report.built_at)
-            ),
+            shelves,
+            heading: "Software",
+            lede: "What <em>uflinux-software</em> on the desktop shows you, in a browser: the \
+                   same list, in the same order, ranked by the same rules. Nothing here is a \
+                   download - every card tells you the command to run instead.",
+            built: &report.sources_line(),
             status: &status_browse(report.applications, rows.len(), "applications"),
             applications: true,
+            cards: true,
         },
         report,
         Some(report.total),
@@ -101,8 +104,9 @@ pub fn index(rows: &[&Row], chips: &str, report: &Report, state: &str) -> String
         "./",
         "Software",
         &format!(
-            "{} applications in Alpine 3.24 main and community: the same list and the \
-             same order the UFlinux desktop shows.",
+            "{} applications UFlinux software can install, from the project's own \
+             repositories, Alpine, Flathub and FlatPark: the same list and the same order \
+             the desktop shows.",
             report.applications
         ),
         &body,
@@ -125,6 +129,7 @@ pub fn filtered(
         &List {
             rows,
             chips,
+            shelves: "",
             heading: &filter.label,
             lede: &format!(
                 "The applications the catalogue files under {}.",
@@ -137,6 +142,7 @@ pub fn filtered(
             ),
             status: &status_browse(rows.len(), rows.len().min(report.shown), "applications"),
             applications: true,
+            cards: true,
         },
         report,
         None,
@@ -158,11 +164,13 @@ pub fn all_packages(report: &Report, state: &str) -> String {
         &List {
             rows: &[],
             chips: "",
+            shelves: "",
             heading: "All packages",
-            lede: "Everything in Alpine's <code>main</code> and <code>community</code> that \
-                   the store lists, applications first. This is what the desktop shows when \
-                   the <em>Show all packages</em> preference is on, and it is a hundred times \
-                   the list you came from.",
+            lede: "Everything the store lists, applications first: Alpine's <code>main</code> \
+                   and <code>community</code>, the project's own two repositories, and every \
+                   flatpak on the two hubs. This is what the desktop shows when the \
+                   <em>Show all packages</em> preference is on, and it is a hundred times the \
+                   list you came from.",
             built: &format!(
                 "Catalogue from {} &middot; {} packages",
                 date(report.built_at),
@@ -170,6 +178,7 @@ pub fn all_packages(report: &Report, state: &str) -> String {
             ),
             status: &format!("Loading {} packages.", thousands(report.total)),
             applications: false,
+            cards: false,
         },
         report,
         None,
@@ -193,17 +202,25 @@ pub struct List<'a> {
     pub rows: &'a [&'a Row],
     /// The chip row, or empty for none.
     pub chips: &'a str,
+    /// The front page's shelves, already rendered, or empty. On the pages that have them
+    /// they sit between the chips and the grid, and a keystroke hides them: a shelf is an
+    /// answer to "what should I look at", and a person who has typed has answered that.
+    pub shelves: &'a str,
     pub heading: &'a str,
     pub lede: &'a str,
-    /// The line saying how old the data is. It differs per page: the default page
-    /// names the repositories, because that is the fact a person needs before they
-    /// trust a list of 248 programs.
+    /// The line saying how old the data is and where it came from. It differs per page:
+    /// the default page names the repositories, because that is the fact a person needs
+    /// before they trust a list of four thousand programs.
     pub built: &'a str,
     /// What the status line says before any script runs.
     pub status: &'a str,
     /// Whether this page's list is applications rather than every package, which is
     /// what the search box promises.
     pub applications: bool,
+    /// Whether the list is a grid of cards or a column of rows. The browser module reads
+    /// the same flag out of the page's state and draws the same shape, so a search cannot
+    /// turn a grid into a list under a reader.
+    pub cards: bool,
 }
 
 /// The shape every list page is made of, so the three of them cannot drift.
@@ -211,13 +228,24 @@ fn list_page(list: &List, report: &Report, show_all: Option<usize>) -> String {
     let printed = list
         .rows
         .iter()
-        .map(|row| row.html())
+        .map(|row| {
+            if list.cards {
+                row.card_html()
+            } else {
+                row.html()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let more = if list.rows.is_empty() {
         String::new()
     } else {
         "<p class=more><button type=button id=more>Show more</button></p>".to_string()
+    };
+    let shelves = if list.shelves.is_empty() {
+        String::new()
+    } else {
+        format!("<div id=shelves>\n{}\n</div>", list.shelves)
     };
     format!(
         r##"<section class=intro>
@@ -231,8 +259,9 @@ fn list_page(list: &List, report: &Report, show_all: Option<usize>) -> String {
   <button type=submit>Search</button>
 </form>
 {chips}
+{shelves}
 <p class=status id=status role=status aria-live=polite>{status}</p>
-<ul class=rows id=results>
+<ul class="{list}" id=results>
 {printed}
 </ul>
 {more}
@@ -254,6 +283,8 @@ which does not.</p></noscript>"##,
         printed = printed,
         more = more,
         chips = list.chips,
+        shelves = shelves,
+        list = if list.cards { "cards" } else { "rows" },
         status = list.status,
         all = match show_all {
             Some(total) if total > report.applications => format!(
@@ -265,19 +296,146 @@ which does not.</p></noscript>"##,
     )
 }
 
+/// A shelf: a heading, what the heading means, and eight cards.
+///
+/// Drawn here rather than in `shared` because a shelf is a front-page thing and the
+/// browser never draws one: it hides them while a query is running, which is the only
+/// thing the module does with them.
+pub fn shelves_html(shelves: &[crate::shelves::Shelf], rows: &[Row]) -> String {
+    let mut out = String::new();
+    for shelf in shelves {
+        let cards = shelf
+            .rows
+            .iter()
+            .filter_map(|index| rows.get(*index))
+            .map(Row::card_html)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let subtitle = if shelf.subtitle.is_empty() {
+            String::new()
+        } else {
+            format!("<p>{}</p>", esc(&shelf.subtitle))
+        };
+        out.push_str(&format!(
+            "<section class=shelf aria-labelledby=\"shelf-{}\">\n<h2 id=\"shelf-{}\">{}</h2>\
+             {subtitle}\n<ul class=\"cards shelf-grid\">\n{cards}\n</ul>\n</section>\n",
+            esc(&shelf.id),
+            esc(&shelf.id),
+            esc(&shelf.title),
+        ));
+    }
+    out
+}
+
 /// The page for one application.
-pub fn application(row: &Row, report: &Report) -> String {
+///
+/// `rich` is what a hub said about it, when the entry came from one: upstream's own
+/// description, its licence, its developer, its screenshots. Everything on the page comes
+/// from the catalogue otherwise, which is why the page says where each part came from
+/// rather than presenting the whole thing as one voice.
+pub fn application(row: &Row, rich: Option<&crate::hubs::Rich>, report: &Report) -> String {
     let icon = match &row.icon {
         Some(url) => Tile::Remote(url),
         None => Tile::Letters(row.letters.clone()),
     };
-    let categories = match &row.category {
-        Some(category) => format!(
+    let mut facts = Vec::new();
+    if row.is_apk() {
+        facts.push(format!(
+            "<tr><th>Package</th><td><code>{}</code></td></tr>",
+            esc(&row.package)
+        ));
+    }
+    if !row.is_apk() || row.also_flatpak().is_some() {
+        let hubs = row
+            .flatpak_offerings()
+            .iter()
+            .map(|(key, package)| {
+                format!(
+                    "<code>{}</code> ({})",
+                    esc(package),
+                    esc(&shared::rows::source_word(key))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" and ");
+        facts.push(format!(
+            "<tr><th>Flatpak</th><td>{hubs}, branch <code>x86_64/stable</code></td></tr>"
+        ));
+    }
+    if let Some(category) = &row.category {
+        facts.push(format!(
             "<tr><th>Category</th><td><a href=\"../category/{}/\">{}</a></td></tr>",
             shared::rows::attr(category),
             esc(&shared::category_label(category)),
-        ),
-        None => String::new(),
+        ));
+    }
+    if let Some(licence) = rich.and_then(|rich| rich.license.as_deref()) {
+        facts.push(format!(
+            "<tr><th>Licence</th><td>{}</td></tr>",
+            esc(licence)
+        ));
+    }
+    if let Some(developer) = rich.and_then(|rich| rich.developer.as_deref()) {
+        facts.push(format!(
+            "<tr><th>Written by</th><td>{}</td></tr>",
+            esc(developer)
+        ));
+    }
+    if let Some(runtime) = rich.and_then(|rich| rich.runtime.as_deref()) {
+        facts.push(format!("<tr><th>Needs</th><td>{}</td></tr>", esc(runtime)));
+    }
+    if let Some(homepage) = rich.and_then(|rich| rich.homepage.as_deref()) {
+        facts.push(format!(
+            "<tr><th>Upstream</th><td><a href=\"{}\" rel=\"noopener noreferrer external\">{}</a></td></tr>",
+            esc(homepage),
+            esc(homepage)
+        ));
+    }
+    // The hub's own page: the one place a person on another system can click, and the
+    // place our copy of a hub's facts can be checked against the original.
+    if let Some(page) = report.hub_page(&row.id) {
+        facts.push(format!(
+            "<tr><th>On the hub</th><td><a href=\"{page}\" rel=\"noopener noreferrer \
+             external\">{page}</a></td></tr>"
+        ));
+    }
+    facts.push(format!(
+        "<tr><th>Every version</th><td><a href=\"https://pkgs.uflinux.org/en/?q={package}\">{package}</a> \
+         in the package browser, read from the live index.</td></tr>",
+        package = esc(if row.is_apk() { &row.package } else { &row.id })
+    ));
+    facts.push(format!(
+        "<tr><th>Catalogue</th><td>{}</td></tr>",
+        date(report.built_at)
+    ));
+
+    let description = rich
+        .and_then(|rich| rich.description.as_deref())
+        .and_then(crate::markup::description);
+    let shots: Vec<String> = rich.map_or(Vec::new(), |rich| rich.screenshots.clone());
+    let shots = if shots.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=shots>{}</div>",
+            shots
+                .iter()
+                .map(|url| format!(
+                    "<img src=\"{}\" loading=lazy decoding=async referrerpolicy=no-referrer \
+                     width=640 alt=\"A screenshot of {}\">",
+                    esc(url),
+                    esc(&row.name)
+                ))
+                .collect::<Vec<_>>()
+                .join("")
+        )
+    };
+    let note = match &description {
+        Some(_) => String::new(),
+        None => "<p class=note>The catalogue has no long description for this one: Alpine \
+                 publishes none next to its indexes, so no page here has one, and the desktop \
+                 shows the same sentence this page does.</p>"
+            .to_string(),
     };
     let body = format!(
         r##"<p class=back><a href="../">&larr; All applications</a></p>
@@ -288,25 +446,24 @@ pub fn application(row: &Row, report: &Report) -> String {
     <p class=line>{line}</p>
   </header>
   {install}
+  {shots}
+  {description}
   <table class=facts>
-    <tr><th>Package</th><td><code>{package}</code></td></tr>
-    {categories}
+    {facts}
     <tr><th>Install it</th><td>on the desktop, open Software and choose Install; in a
-      terminal, the command above.</td></tr>
-    <tr><th>Every version</th><td><a href="https://pkgs.uflinux.org/en/?q={package}">{package}</a>
-      in the package browser, read from the live index.</td></tr>
-    <tr><th>Catalogue</th><td>{built}</td></tr>
+      terminal, one of the commands above.</td></tr>
   </table>
-  <p class=note>Alpine publishes no long description for any package, so no page here
-  has one, and the desktop shows the same sentence this page does.</p>
+  {note}
 </article>"##,
         tile = icon.html(),
         name = esc(&row.name),
         summary = esc(&row.summary),
         line = rows::version_line(&row.version, row.download_size, &row.origin),
-        install = rows::install_html(&row.package),
-        package = esc(&row.package),
-        built = date(report.built_at),
+        install = rows::install_html(row),
+        shots = shots,
+        description = description.unwrap_or_default(),
+        facts = facts.join("\n    "),
+        note = note,
     );
     document(
         "../",

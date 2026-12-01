@@ -1,0 +1,31 @@
+{
+  "_comment": [
+    "Component ids the published overlay does not claim, or claims in a spelling the",
+    "hubs do not use. Read after data/aliases.json from the store, and wins over it.",
+    "",
+    "Two kinds of line. The `ai.storyteller.*` ones name our own applications after the",
+    "component id FlatPark repackages them under, which is what lets one card offer both",
+    "`apk add photocraft` and `flatpak install flatpark ai.storyteller.photocraft` instead",
+    "of two cards for the same program. `org.uflinux.Files` is ours to invent: no hub has",
+    "it, and a package the project writes itself does not need a third party to say what",
+    "it is. Metainfo outranks this file on a machine that has it installed, which is the",
+    "right order: upstream's own answer beats ours."
+  ],
+  "anicraft": "ai.storyteller.anicraft",
+  "cadcraft": "ai.storyteller.cadcraft",
+  "deckcraft": "ai.storyteller.deckcraft",
+  "designcraft": "ai.storyteller.designcraft",
+  "figcraft": "ai.storyteller.figcraft",
+  "filmcraft": "ai.storyteller.filmcraft",
+  "gridcraft": "ai.storyteller.gridcraft",
+  "lightcraft": "ai.storyteller.lightcraft",
+  "materialcraft": "ai.storyteller.materialcraft",
+  "pdfcraft": "ai.storyteller.pdfcraft",
+  "photocraft": "ai.storyteller.photocraft",
+  "soundcraft": "ai.storyteller.soundcraft",
+  "texturecraft": "ai.storyteller.texturecraft",
+  "vectorcraft": "ai.storyteller.vectorcraft",
+  "wordcraft": "ai.storyteller.wordcraft",
+  "mission-center": "io.missioncenter.MissionCenter",
+  "uflinux-files": "org.uflinux.Files"
+}

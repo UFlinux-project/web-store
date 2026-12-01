@@ -50,6 +50,11 @@ struct Manifest {
     /// Whether this page *is* the whole catalogue, in which case it arrived
     /// without rows and the fetch is not optional.
     all_page: bool,
+    /// Whether this page's list is a grid of cards. The build drew cards into the HTML,
+    /// so a search that redrew them as rows would change the shape of the page under a
+    /// reader; the flag comes from the same place the HTML's class does.
+    #[serde(default)]
+    cards: bool,
     /// The filter this page was generated for, so a shared chip link opens
     /// filtered rather than unfiltered and then jumps.
     filter: Option<String>,
@@ -291,12 +296,26 @@ fn apply() {
         };
         let html = render(app, rows, 0..app.drawn.min(app.matched.len()));
         if let Some(list) = app.document().get_element_by_id("results") {
+            // The grid is for applications. Once every package is on screen the list
+            // becomes a list, and the page says so with its own shape.
+            let grid = app.manifest.cards && !app.all_loaded;
+            let _ = list.class_list().toggle_with_force("cards", grid);
+            let _ = list.class_list().toggle_with_force("rows", !grid);
             list.set_inner_html(&html);
         }
+        // A shelf answers "what should I look at". A person who has typed has answered
+        // that themselves, and the shelves would only push the results down the screen.
+        toggle(&app.document(), "shelves", !is_searched(app));
         set_status(&status_line(app));
         toggle(&app.document(), "more", app.matched.len() > app.drawn);
+        toggle(&app.document(), "show-all", !app.all_loaded);
         update_url(app);
     });
+}
+
+/// Whether the list on screen is an answer to something, rather than the list itself.
+fn is_searched(app: &App) -> bool {
+    !app.term.is_empty() || app.filter.is_some()
 }
 
 /// Decides which rows to show and how many, without touching the DOM.
@@ -326,12 +345,23 @@ fn choose_rows() -> Result<(), JsValue> {
 }
 
 /// Renders rows `[from, to)` of the matched set as list items.
+///
+/// Cards while the list is applications, rows once a person has asked for every package:
+/// a card is a promise about a program a person might choose, and `apk:main`'s four
+/// thousand shared libraries are not choices, they are what the choices are made of.
 fn render(app: &App, rows: &Rows, range: std::ops::Range<usize>) -> String {
     app.matched
         .iter()
         .skip(range.start)
         .take(range.end.saturating_sub(range.start))
-        .map(|index| rows.items[*index].html())
+        .map(|index| {
+            let row = &rows.items[*index];
+            if app.manifest.cards && !app.all_loaded {
+                row.card_html()
+            } else {
+                row.html()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -425,7 +455,7 @@ fn status_line(app: &App) -> String {
     };
     let matched = app.matched.len();
     let drawn = app.drawn.min(matched);
-    let searched = !app.term.is_empty() || app.filter.is_some();
+    let searched = is_searched(app);
     if !searched {
         if drawn >= matched {
             format!("All {matched} {subject}.")

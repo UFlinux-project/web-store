@@ -45,6 +45,12 @@ pub struct Row {
     pub origin: String,
     /// The source's key (`apk:main`), which is what a repository chip filters on.
     pub source: String,
+    /// The source keys of the offerings *besides* the preferred one, when an entry is
+    /// offered more than one way. Empty for almost every row, which is why it is
+    /// a `Vec` rather than two booleans - and why it is here at all rather than derived
+    /// in the page: a card's badge and a page's second install command both come from it,
+    /// and the browser has only what this projection gives it.
+    pub also: Vec<Alternative>,
     pub version: String,
     pub download_size: u64,
     /// Upstream's artwork, when the metadata carried a URL.
@@ -117,8 +123,8 @@ impl Row {
         self.run(IN_NAME).contains(phrase)
     }
 
-    /// The row as the list shows it. The same function writes the static HTML and
-    /// the rows a search draws, so the two cannot look different.
+    /// The row as a list line. The same function writes the static HTML and the
+    /// rows a search draws, so the two cannot look different.
     pub fn html(&self) -> String {
         let icon = match &self.icon {
             Some(url) => Tile::Remote(url),
@@ -135,6 +141,74 @@ impl Row {
             tile: &icon.html(),
         })
     }
+
+    /// The same entry as a card: the tile, the name, the one-line summary, and one
+    /// badge if provenance is worth a badge.
+    ///
+    /// Deliberately not the row with more room. Version, size and repository are facts
+    /// about *installing*, and on a grid of ninety tiles they are wallpaper - so they
+    /// move to the page behind the card, where one of each is a fact again. The tile and
+    /// the escaping rules are shared with [`Row::html`] for the same reason the row is
+    /// shared: two densities must not disagree about what a name is.
+    pub fn card_html(&self) -> String {
+        let icon = match &self.icon {
+            Some(url) => Tile::Remote(url),
+            None => Tile::Letters(self.letters.clone()),
+        };
+        rows::card_html(rows::CardText {
+            id: &self.id,
+            name: &self.name,
+            summary: &self.summary,
+            tile: &icon.html(),
+            badge: rows::provenance(self).as_deref(),
+        })
+    }
+
+    /// Whether the command that installs this row is `apk add`.
+    pub fn is_apk(&self) -> bool {
+        self.source.starts_with("apk:")
+    }
+
+    /// The hub this row is offered by *as well*, when it is both a package and a
+    /// sandboxed flatpak.
+    pub fn also_flatpak(&self) -> Option<&Alternative> {
+        self.also
+            .iter()
+            .find(|other| other.source.starts_with("flatpak:"))
+    }
+
+    /// Every way this row is installed by `flatpak install`, preferred first: the hub's
+    /// source key and the ref that hub publishes.
+    pub fn flatpak_offerings(&self) -> Vec<(&str, &str)> {
+        let mut found: Vec<(&str, &str)> = Vec::new();
+        if !self.is_apk() {
+            found.push((self.source.as_str(), branch_id(&self.package)));
+        }
+        found.extend(
+            self.also
+                .iter()
+                .filter(|other| other.source.starts_with("flatpak:"))
+                .map(|other| (other.source.as_str(), other.package.as_str())),
+        );
+        found
+    }
+}
+
+/// Another way to install the same program, beside the one the row chooses.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Alternative {
+    /// `flatpak:flathub`.
+    pub source: String,
+    /// The name this way takes: the package name for an apk, and for a flatpak the hub's
+    /// own spelling of the component id. Not [`Row::id`], which is the catalogue's
+    /// case-folded key: `flatpak install` asks a repository for a ref, and the hub's ref
+    /// keeps its capitals, so a command built from the key installs nothing.
+    pub package: String,
+}
+
+/// `org.gimp.GIMP/x86_64/stable` in the form `flatpak install` takes: `org.gimp.GIMP`.
+fn branch_id(branch: &str) -> &str {
+    branch.split('/').next().unwrap_or(branch)
 }
 
 /// Every row of a catalogue, in the catalogue's order.
@@ -179,6 +253,19 @@ impl Rows {
                 Tile::Remote(url) => Some(url.to_string()),
                 Tile::Letters(_) => None,
             };
+            // Every way but the chosen one. Deduplicated because an entry offered as
+            // flatpaks by both hubs would otherwise print the badge twice.
+            let mut also: Vec<Alternative> = entry
+                .offerings
+                .iter()
+                .filter(|other| other.source_key != offer.source_key)
+                .map(|other| Alternative {
+                    source: other.source_key.clone(),
+                    package: branch_id(&other.package).to_string(),
+                })
+                .collect();
+            also.sort();
+            also.dedup();
             items.push(Row {
                 id: entry.id.as_str().to_string(),
                 letters: crate::monogram(&entry.name),
@@ -188,6 +275,7 @@ impl Rows {
                 package: offer.package.clone(),
                 origin: offer.origin_label().to_string(),
                 source: offer.source_key.clone(),
+                also,
                 version: offer.version.clone(),
                 download_size: offer.download_size,
                 icon,
@@ -234,10 +322,16 @@ pub fn push_run(out: &mut String, field: char, list: &[String]) -> (u32, u32) {
     (start, u32::try_from(out.len()).unwrap_or(u32::MAX))
 }
 
-#[cfg(test)]
 impl Row {
-    /// A row with its words already assembled, for the search tests.
-    pub fn for_test(
+    /// A row with its words already assembled, for the tests in this workspace *and* in
+    /// the build crate: a test that wants to ask what a shelf resolves to or what a badge
+    /// a row earns needs a row, and building one from a catalogue means fetching one.
+    ///
+    /// Hidden from the documentation rather than behind `cfg(test)`, because the build
+    /// crate is a different crate and `cfg(test)` does not reach it. It costs the browser
+    /// module a few hundred bytes it never calls.
+    #[doc(hidden)]
+    pub fn stub(
         name: &str,
         summary: &str,
         kind: EntryKind,
@@ -252,6 +346,7 @@ impl Row {
             package: "example".into(),
             origin: "Alpine".into(),
             source: "apk:main".into(),
+            also: Vec::new(),
             version: "1.0".into(),
             download_size: 1024,
             icon: None,
@@ -268,7 +363,7 @@ impl Row {
 ///
 /// Only the test constructors need this: a real row learns its bounds as it is
 /// written, and finding them again means re-reading the blob.
-#[cfg(test)]
+#[doc(hidden)]
 fn bounds_of(words: &str) -> [u32; 6] {
     let end = u32::try_from(words.len()).unwrap_or(u32::MAX);
     let mut marks = [end; 3];
@@ -315,6 +410,7 @@ mod tests {
             package: "example".into(),
             origin: "Alpine".into(),
             source: "apk:main".into(),
+            also: Vec::new(),
             version: "1.0".into(),
             download_size: 1024,
             icon: None,
