@@ -76,6 +76,11 @@ invalidate when the catalogue changes.
   link that hands off to the desktop store.
 - `cs/` mirrors the storefront in Czech. The pages in both languages share
   `assets/apps-<hash>.bin`, one content-addressed application catalogue.
+- The header is the one navbar the website, the docs and the package browser use, with
+  *Store* marking this site; the button in its last slot is the way back to
+  [pkgs.uflinux.org](https://pkgs.uflinux.org/), which offers *Show Store instead* in the
+  same corner. A reader who wants versions, dependencies and downloads is two clicks from
+  the page they are on, which is what the two sites are two views of.
 - `assets/store.js` loads the WebAssembly search module on listing pages. The htmx 4.0.1
   preload extension loads from cdnjs and fetches internal pages on mouseover.
 - `data/catalog.sha256` - the fingerprint the refresh workflow compares against. It covers

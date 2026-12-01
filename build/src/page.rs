@@ -196,9 +196,12 @@ impl Page<'_> {
     <a href="https://uflinux.org/{prefix}downloads/">{downloads}</a>
     <a href="https://uflinux.org/{prefix}guide/">{guide}</a>
     <a href="https://docs.uflinux.org/{prefix}">{docs}</a>
-    <a href="https://pkgs.uflinux.org/{prefix}">{packages}</a>
+    <a href="{home}" aria-current=page>{store}</a>
   </nav>
-  <details class=language><summary aria-label="{select_lang}">{language_icon} {language_name} {chevron}</summary><div>{languages}</div></details>
+  <div class=header-actions>
+    <details class=language><summary aria-label="{select_lang}">{language_icon} {language_name} {chevron}</summary><div>{languages}</div></details>
+    <a class=site-switch href="https://pkgs.uflinux.org/{prefix}">{site_switch}</a>
+  </div>
 </header>
 </div>
 <div class=store-layout>
@@ -231,7 +234,8 @@ impl Page<'_> {
             downloads = tr("Downloads", "Ke stažení"),
             guide = tr("Get started", "Začínáme"),
             docs = tr("Documentation", "Dokumentace"),
-            packages = tr("Packages", "Balíčky"),
+            store = tr("Store", "Obchod"),
+            site_switch = tr("Show Packages instead", "Místo toho zobrazit balíčky"),
             select_lang = tr("Select language", "Vybrat jazyk"),
             language_icon = icon("language"),
             language_name = tr("English", "Čeština"),
