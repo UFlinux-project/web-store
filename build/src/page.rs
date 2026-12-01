@@ -154,6 +154,14 @@ impl Page<'_> {
                 icon("chevron")
             )
         };
+        // The switch sits at the top of the page, level with its heading, rather than in
+        // the navbar. The navbar is the one thing the four sites share word for word; a
+        // reader who wants the other view of the same catalogue is choosing it, not
+        // navigating, and a choice belongs with the page it is offered on.
+        let site_switch = format!(
+            r#"<a class=site-switch href="https://pkgs.uflinux.org/{prefix}">{}</a>"#,
+            tr("Show Packages instead", "Místo toho zobrazit balíčky")
+        );
         let state_html = state.map_or_else(String::new, |json| {
             format!("<script type=application/json id=store-data>{json}</script>")
         });
@@ -198,10 +206,7 @@ impl Page<'_> {
     <a href="https://docs.uflinux.org/{prefix}">{docs}</a>
     <a href="{home}" aria-current=page>{store}</a>
   </nav>
-  <div class=header-actions>
-    <details class=language><summary aria-label="{select_lang}">{language_icon} {language_name} {chevron}</summary><div>{languages}</div></details>
-    <a class=site-switch href="https://pkgs.uflinux.org/{prefix}">{site_switch}</a>
-  </div>
+  <details class=language><summary aria-label="{select_lang}">{language_icon}{language_name}{chevron}</summary><div>{languages}</div></details>
 </header>
 </div>
 <div class=store-layout>
@@ -213,7 +218,7 @@ impl Page<'_> {
     </form>
     <nav aria-label="{store_nav}" class=store-nav>{discover}{all_apps}{categories}</nav>
   </aside>
-  <main id=main tabindex=-1>{body}</main>
+  <main id=main tabindex=-1>{site_switch}{body}</main>
 </div>
 <footer class=site-footer>
   <a class=brand href="https://uflinux.org/{prefix}" translate=no>UFlinux.</a>
@@ -235,7 +240,6 @@ impl Page<'_> {
             guide = tr("Get started", "Začínáme"),
             docs = tr("Documentation", "Dokumentace"),
             store = tr("Store", "Obchod"),
-            site_switch = tr("Show Packages instead", "Místo toho zobrazit balíčky"),
             select_lang = tr("Select language", "Vybrat jazyk"),
             language_icon = icon("language"),
             language_name = tr("English", "Čeština"),

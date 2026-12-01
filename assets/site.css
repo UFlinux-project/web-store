@@ -12,16 +12,17 @@
   --panel-hover: #2c2c2c;
   --accent: #d1d1d1;
   --accent-ink: #181818;
-  --focus: #f5f5f5;
   --layout-width: 1376px;
   --header-height: 100px;
   --layout-top: 20px;
-  --gutter: clamp(20px, 3.5vw, 48px);
+  /* The gutter the website, the docs and the package browser use: 48px down to the
+   * width their headers switch to a stacked layout, 24px below it. */
+  --gutter: 48px;
 }
 a { color: inherit; text-decoration: none; }
 button, input { font: inherit; color: inherit; }
 button, summary { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 h1, h2, h3, p { margin: 0; }
 p { line-height: 1.55; }
 details summary { list-style: none; }
@@ -75,35 +76,45 @@ details summary::-webkit-details-marker { display: none; }
   min-height: var(--header-height);
   display: flex;
   align-items: center;
-  gap: clamp(18px, 3.5vw, 48px);
+  gap: 48px;
 }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-size: 1.6rem; font-weight: 700; letter-spacing: -.05em; }
+.site-header .brand { flex: 0 0 140px; }
+.site-header .brand span { display: block; width: 96px; white-space: nowrap; }
 .brand img { display: block; border-radius: 50%; }
-.site-header nav { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-left: auto; font-size: .9rem; }
-.site-header nav a, .site-footer nav a { color: var(--muted); }
-.site-header nav a:hover, .site-footer nav a:hover { color: #fff; }
+.site-header nav { display: flex; flex-shrink: 0; gap: 24px; margin-left: auto; font-size: .9rem; }
+.site-header nav a, .site-footer nav a { color: var(--muted); white-space: nowrap; }
+.site-header nav a:hover, .site-footer nav a:hover { color: var(--accent); }
 .site-header nav a[aria-current] { color: #fff; }
-.header-actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
-.language { position: relative; }
+/* The language menu the website, the docs and the package browser use: a divider and a
+ * plain label rather than a box, so the four headers end the same way. */
+.language {
+  position: relative; flex: 0 0 128px; border-left: 1px solid var(--line);
+  padding-left: 16px; font-size: .875rem; color: var(--muted);
+}
+.language:hover { color: #f5f5f5; }
 .language summary, .store-nav summary { display: flex; align-items: center; gap: 9px; }
-.language summary { min-height: 38px; font-size: .88rem; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; }
-.language summary .ui-chevron { font-size: .7em; }
-/* The way across to the package browser. The package browser puts its way back in the
- * same slot, so the two sites offer the switch from the same corner. */
+.language summary { gap: 10px; min-height: 38px; }
+.language summary .ui-icon { flex: 0 0 14px; width: 14px; min-width: 14px; font-size: .875rem; }
+.language summary .ui-chevron { font-size: .7rem; }
+/* The way across to the package browser, at the top of the page rather than in the
+ * navbar: the browser puts its way back in the same corner of its own pages, level with
+ * the heading. Whatever follows takes a narrower first line rather than running under it. */
 .site-switch {
+  float: right;
   display: inline-flex; align-items: center; justify-content: center;
-  min-height: 38px; padding: 0 12px;
-  border: 1px solid var(--line); border-radius: 8px;
-  color: var(--muted); font-size: .88rem; white-space: nowrap;
+  min-height: 38px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 7px;
+  color: var(--muted); font-size: .875rem; white-space: nowrap;
 }
-.site-switch:hover { background: var(--panel-hover); color: #fff; }
+.site-switch:hover { border-color: var(--accent); background: #303030; }
 .language > div {
-  position: absolute; top: calc(100% + 6px); right: 0;
-  min-width: 126px; padding: 5px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+  position: absolute; z-index: 2; top: 100%; right: 0;
+  width: 112px; padding: 4px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--panel);
 }
-.language a { display: block; padding: 8px 10px; border-radius: 6px; }
-.language a:hover, .language a[aria-current] { background: var(--panel-hover); }
+.language a { display: block; padding: 8px; border-radius: 4px; }
+.language a:hover, .language a[aria-current] { background: #303030; color: #fff; }
 
 .store-layout {
   display: grid;
@@ -217,6 +228,7 @@ main { min-width: 0; }
 .back:hover { color: #fff; }
 .app-heading {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 20px; align-items: center;
+  clear: right;
   padding: 24px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line);
 }
 .app-heading .icon { width: 82px; height: 82px; font-size: 1.65rem; }
@@ -246,11 +258,25 @@ main { min-width: 0; }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-left: auto; font-size: .84rem; }
 .site-footer small { width: 100%; color: var(--muted); }
 
+/* The header's own breakpoint, at the width the website, the docs and the package browser
+ * use, so all four move their nav under the brand on the same page and at the same size. */
+@media (max-width: 1060px) {
+  :root { --gutter: 24px; }
+  .site-header { display: grid; grid-template-columns: 1fr auto; grid-template-rows: 40px 26px; gap: 8px 12px; padding-block: 14px; min-height: 112px; }
+  .site-header .brand img { width: 27px; height: 27px; }
+  .site-header nav { grid-column: 1 / -1; grid-row: 2; margin: 0; flex-wrap: wrap; gap: 14px 24px; font-size: .8rem; }
+  .language { justify-self: end; }
+}
+@media (max-width: 700px) {
+  .brand { font-size: 1.3rem; }
+}
+@media (max-width: 600px) {
+  /* Below this the five nav items need a second line, as they do on the other sites. */
+  .site-header { grid-template-rows: 40px auto; min-height: 174px; }
+}
+
 @media (max-width: 880px) {
   .site-chrome { position: static; }
-  .site-header { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding-block: 15px; min-height: 0; }
-  .site-header nav { grid-row: 2; grid-column: 1 / -1; margin: 0; gap: 10px 18px; font-size: .84rem; }
-  .header-actions { flex-wrap: wrap; justify-content: flex-end; }
   .store-layout { grid-template-columns: 1fr; gap: 25px; padding-top: 8px; }
   .sidebar { position: static; max-height: none; overflow: visible; padding: 0; }
   .search { margin-bottom: 9px; }
@@ -260,10 +286,13 @@ main { min-width: 0; }
   .more-categories { grid-column: 1 / -1; }
 }
 
+/* The same width the package browser un-floats its own way across at, so the two buttons
+ * stop sharing a line with the heading at the same place on both sites. */
+@media (max-width: 600px) {
+  .site-switch { float: none; display: block; width: fit-content; margin: 0 0 12px auto; }
+}
+
 @media (max-width: 540px) {
-  .site-header { grid-template-columns: 1fr; }
-  .header-actions { grid-row: 2; justify-self: end; }
-  .site-header nav { grid-row: 3; }
   .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; gap: 8px; }
   .feature-0 { grid-column: 1 / -1; grid-row: auto; }
   .feature-copy { padding: 11px; gap: 8px; }
