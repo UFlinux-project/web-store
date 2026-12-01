@@ -1,0 +1,101 @@
+name: site
+
+# One workflow for a build's whole life, because what is worth publishing is the bytes
+# that passed the checks: a deploy job that rebuilt from the commit would publish a
+# second, untested build of the same source, and the two can differ by more than a
+# timestamp when a build reads the network.
+#
+# There is no Cloudflare build here on purpose. Pages builds run in a Node container
+# with no Rust, and the site's catalogue is read from Alpine's indexes at build time by
+# Rust code shared with the desktop store. So the artefact is made here and uploaded,
+# and Pages is the thing that serves it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # 06:00 UTC. Alpine publishes its daily index updates overnight; this is after
+    # them and before the European morning reads the list.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # `rust-toolchain.toml` asks for the wasm32 target, so rustup installs it on the
+      # first cargo command and there is no step to name it.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p uflinux-web-store --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo test --workspace --exclude uflinux-web-store
+      # wasm-pack, then the generator: the pages link the module, so a build without it
+      # is refused rather than shipped broken.
+      - run: npm run build
+      # The module against the page it will actually run on.
+      - run: node scripts/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - id: decide
+        env:
+          LIVE: https://store.uflinux.org/data/catalog.sha256
+          EVENT: ${{ github.event_name }}
+        run: |
+          # The daily run is a poll, not an order: the index changed, or it did not. The
+          # site publishes the fingerprint of its own catalogue, so the question is
+          # asked of the live site and not of a build log. A push always deploys: the
+          # code changed even when the data did not.
+          want=$(cat dist/data/catalog.sha256)
+          have=$(curl -fsS --max-time 20 "$LIVE" 2>/dev/null | tr -d '\r\n' || true)
+          echo "built=$want" >> "$GITHUB_OUTPUT"
+          echo "live=$have" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = schedule ] && [ "$want" = "$have" ]; then
+            echo skip=true >> "$GITHUB_OUTPUT"
+          else
+            echo skip=false >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.decide.outputs.skip == 'true'
+        run: echo "The live site already holds this catalogue (${{ steps.decide.outputs.built }}); nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        if: steps.decide.outputs.skip != 'true'
+        # The pinned wrangler from `package.json`, not a fresh download: the deploy and
+        # the build should not disagree about what a deployment is.
+        run: ./node_modules/.bin/wrangler pages deploy dist --project-name web-store --branch main --commit-dirty=true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

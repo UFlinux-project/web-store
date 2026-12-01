@@ -1,0 +1,9 @@
+# Nothing here is for a crawler.
+#
+# The site is a snapshot of a package index that changes daily, it is reachable
+# in one click from uflinux.org, and a search engine that indexed it would rank a
+# two-day-old copy of `apk` above the repository that has today's. The pages carry
+# `noindex` as well, and `_headers` sends the same answer as a header, so the
+# message survives a page being served without its markup.
+User-agent: *
+Disallow: /

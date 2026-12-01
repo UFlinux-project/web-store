@@ -1,0 +1,11 @@
+[package]
+name = "web-store-shared"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ufstore-core.workspace = true
+ufstore-catalog.workspace = true

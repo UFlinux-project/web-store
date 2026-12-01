@@ -1,0 +1,20 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  # The same answer the markup gives, for a reader who asks before the markup.
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: public, max-age=600, must-revalidate
+
+# The catalogue is named after its own bytes, so a browser that holds it can hold
+# it forever: a rebuild cannot reuse a name for different data.
+/assets/*.bin
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*
+  Cache-Control: public, max-age=86400
+
+/data/state.json
+  Cache-Control: public, max-age=300
+
+/data/catalog.sha256
+  Cache-Control: public, max-age=60

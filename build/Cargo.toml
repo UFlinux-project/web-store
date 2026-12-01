@@ -1,0 +1,26 @@
+[package]
+name = "site-build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The generator. It is the only thing in this repository that touches the
+# network and the only thing that reads a filesystem, and it is a binary rather
+# than a library so that "what the site shows" has one entry point.
+[[bin]]
+name = "site-build"
+path = "src/main.rs"
+
+[dependencies]
+shared = { workspace = true }
+ufstore-core.workspace = true
+ufstore-apk.workspace = true
+ufstore-catalog.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+# Only to report what an asset would weigh compressed, which is what a visitor
+# actually downloads. Pure Rust, and already in the tree through `ufstore-apk`.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

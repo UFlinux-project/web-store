@@ -1,0 +1,19 @@
+{
+  "name": "web-store",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The UFlinux software catalogue in a browser: a static site and a WebAssembly module, built from the same crates the desktop store uses.",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "build": "npm run wasm && cargo run --release --bin site-build -- --out dist",
+    "wasm": "wasm-pack build site --release --target web --out-dir pkg --out-name web_store",
+    "serve": "python3 -m http.server --directory dist 8080",
+    "test": "cargo test --workspace --exclude uflinux-web-store && npm run build && npm run smoke",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "wasm-pack": "0.15.1",
+    "wrangler": "4.169.1"
+  }
+}

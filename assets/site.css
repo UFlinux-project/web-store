@@ -1,0 +1,91 @@
+/* The parts of a page below the first screen or behind a click: chips, the
+ * application page, the install box. Loaded with `media=print` and switched to
+ * `all` on load, so it never blocks the first paint and a browser that runs no
+ * JavaScript still gets it before it needs it.
+ *
+ * Everything a reader needs to *see* a row is in the inlined critical sheet; this
+ * file is the difference between a list and a site.
+ */
+
+.chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 14px 0 4px; }
+.chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+  font-size: .82rem;
+  color: var(--muted);
+}
+.chip:hover { border-color: #8b8b8b; color: #fff; }
+.chip .count { font-size: .72rem; color: #8f8f8f; }
+.chip.chosen { background: var(--accent); border-color: var(--accent); color: #232323; }
+.chip.chosen .count { color: #4b4b4b; }
+
+.more { margin: 22px 0 0; }
+.more button[disabled] { opacity: .5; cursor: default; }
+.hidden { display: none; }
+
+.note {
+  background: #292929;
+  border-left: 2px solid #9b9b9b;
+  padding: 16px 20px;
+  font-size: .88rem;
+  margin: 26px 0;
+  max-width: 78ch;
+}
+.note a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.back { font-size: .84rem; margin: 22px 0 0; }
+.back a { color: var(--muted); }
+
+.app { padding-top: 20px; }
+.app > header { display: grid; grid-template-columns: 48px 1fr; gap: 4px 18px; align-items: center; }
+.app > header .icon { grid-row: 1 / span 3; width: 64px; height: 64px; flex-basis: 64px; border-radius: 14px; font-size: 1.3rem; }
+.app h1 { font-size: clamp(1.8rem, 4vw, 2.7rem); letter-spacing: -.03em; font-weight: 500; margin: 0; }
+.summary { margin: 0; font-size: 1.02rem; }
+.line { margin: 0; font-size: .82rem; color: #9d9d9d; }
+
+.install {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 26px 0;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  max-width: 46ch;
+}
+.install code { font-size: .95rem; color: #eaeaea; }
+.install .copy {
+  margin-left: auto;
+  padding: 7px 13px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+  font: inherit;
+  font-size: .78rem;
+  cursor: pointer;
+}
+.install .copy:hover { border-color: var(--accent); color: #fff; }
+
+.facts { border-collapse: collapse; font-size: .9rem; margin-top: 6px; }
+.facts th { text-align: left; vertical-align: baseline; font-weight: 400; color: #8f8f8f; padding: 9px 26px 9px 0; white-space: nowrap; }
+.facts td { padding: 9px 0; color: #e4e4e4; line-height: 1.6; }
+.facts tr { border-top: 1px solid var(--line); }
+.facts a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 700px) {
+  .app > header { grid-template-columns: 1fr; }
+  .app > header .icon { grid-row: auto; margin-bottom: 10px; }
+  .facts th { padding-right: 12px; }
+}
+
+@media print {
+  .search, .chips, .more, .install .copy, .skip { display: none; }
+  body { background: #fff; color: #111; }
+}

@@ -1,0 +1,52 @@
+# The web store: a static generator, a browser module, and the sentences and
+# rules they share.
+#
+# Three crates rather than two because the thing that has to agree with the
+# desktop - what a row says, what a query ranks - is needed twice: once at build
+# time to write HTML, once in the browser to redraw it. Putting it in a crate
+# both depend on is what makes the two agree by construction rather than by
+# whoever remembered to edit both. `build` and `site` are therefore allowed to
+# know about the DOM and the filesystem respectively, and nothing else.
+[workspace]
+resolver = "3"
+members = ["shared", "build", "site"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# 1.96 is what Alpine 3.24 ships as `rust`/`cargo`, and it is what the store
+# pins. This repository is not packaged, but a build image with a compiler too
+# old to read the store's crates should say so at once.
+rust-version = "1.96"
+license = "GPL-3.0-only"
+repository = "https://github.com/UFlinux-project/web-store"
+
+[workspace.dependencies]
+# The store, at a pinned revision rather than a branch. The application list is
+# a decision that crate makes (`ufstore-apk::heuristic` plus the alias overlay),
+# and a moving dependency would let the site start showing applications the
+# desktop does not, which is the one thing this site exists not to do. Bumping
+# the three revs below together is the whole of keeping the site in step; the
+# same revision is what `build/src/sources.rs` fetches `aliases.json` from, so
+# the data and the code that judges it cannot disagree.
+ufstore-core = { git = "https://github.com/UFlinux-project/store", rev = "137e665eafccc66ccc45207bd05e755e546b0883" }
+ufstore-apk = { git = "https://github.com/UFlinux-project/store", rev = "137e665eafccc66ccc45207bd05e755e546b0883" }
+ufstore-catalog = { git = "https://github.com/UFlinux-project/store", rev = "137e665eafccc66ccc45207bd05e755e546b0883" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+  "Clipboard", "console", "Document", "DomTokenList", "Element", "Event", "EventTarget",
+  "History", "HtmlElement", "HtmlInputElement", "Location", "MouseEvent", "Navigator",
+  "NodeList", "Response", "UrlSearchParams", "Window",
+] }
+
+shared = { path = "shared", package = "web-store-shared" }
+
+# Sized for the module the browser downloads. `packages` uses the same pair of
+# switches; the generator is a build-time binary and does not care.
+[profile.release]
+lto = true
+opt-level = "s"

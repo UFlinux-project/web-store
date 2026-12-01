@@ -1,0 +1,27 @@
+[package]
+name = "uflinux-web-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The browser module. It renders, it searches, it keeps the address bar honest,
+# and it owns no data of its own: everything it shows came from the catalogue
+# `site-build` wrote and the page it was loaded from says where that is.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+shared = { workspace = true }
+ufstore-core.workspace = true
+ufstore-catalog.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Os"]
