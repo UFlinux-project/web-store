@@ -161,6 +161,10 @@ Object.defineProperty(globalThis, "navigator", {
 });
 globalThis.fetch = serve;
 
+// The document loads a file rather than an inline script, so the policy in `_headers`
+// can name `'self'`; that only holds while the loader points at the generated module.
+const loader = readFileSync(resolve(assets, "store.js"), "utf8");
+
 const failures = [];
 const check = (claim, condition, detail = "") => {
   if (condition) {
@@ -182,6 +186,13 @@ const results = byId.get("results");
 const status = byId.get("status");
 const rows = () => (results.innerHTML.match(/<li /g) || []).length;
 
+check(
+  "the page loads a file, not an inline script",
+  html.includes('<script type=module src="./assets/store.js">') &&
+    !/<script>/.test(html) &&
+    loader.includes('"./web_store.js"'),
+  loader.slice(0, 200),
+);
 check(
   "the module fetched the slice the page named",
   fetched.includes(state.apps.split("/").pop()),

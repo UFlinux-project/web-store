@@ -432,7 +432,13 @@ fn copy_static(out: &Path) -> Result<(), String> {
         })?;
         write_file(&out.join("assets").join(name), &bytes)?;
     }
-    for name in ["site.css", "logo.svg", "favicon.svg", "LOGO-LICENSE.txt"] {
+    for name in [
+        "site.css",
+        "store.js",
+        "logo.svg",
+        "favicon.svg",
+        "LOGO-LICENSE.txt",
+    ] {
         let from = here.join("assets").join(name);
         let bytes = std::fs::read(&from).map_err(|error| format!("{}: {error}", from.display()))?;
         write_file(&out.join("assets").join(name), &bytes)?;

@@ -73,7 +73,10 @@ jobs:
           path: dist
       - id: decide
         env:
-          LIVE: https://store.uflinux.org/data/catalog.sha256
+          # Asked of the `pages.dev` hostname rather than the custom domain: it is the
+          # same deployment, and it answers even when the domain's DNS is the thing
+          # that is broken, which is the failure this step would otherwise not see.
+          LIVE: https://web-store.pages.dev/data/catalog.sha256
           EVENT: ${{ github.event_name }}
         run: |
           # The daily run is a poll, not an order: the index changed, or it did not. The

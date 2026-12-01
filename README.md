@@ -65,6 +65,9 @@ fresh, and nothing to invalidate when the catalogue changes.
 - `all/` - every package, fetched only when *Show all packages* is clicked.
 - `assets/apps-<hash>.bin` and `assets/all-<hash>.bin` - the catalogue in the same binary
   format the desktop reads, named after its own bytes.
+- `assets/web_store.js` and `assets/web_store_bg.wasm` - the module, and `assets/store.js`,
+  the one line of JavaScript a person wrote that loads it: a file rather than an inline
+  script, so the policy in `_headers` can name `'self'`.
 - `data/catalog.sha256` - the fingerprint the refresh workflow compares against.
 
 Search is a scan of the rows in memory, with the desktop's rules: a word in a name is
@@ -82,7 +85,10 @@ copy of an index a search engine would rather read live.
 Every URL the build emits is relative and there is no canonical link, so one artefact
 works on a preview hostname, on `web-store.pages.dev`, and on `store.uflinux.org` without
 being rebuilt. A page asks nothing of a third party: no font, no analytics, no CDN. The
-only requests are for the site's own files.
+only requests are for the site's own files, and `Content-Security-Policy` in
+`_headers` says so in the same words: `default-src 'self'`, no `font-src`, `frame-ancestors
+'none'`, and a `form-action` that allows exactly one destination - the package browser, which
+is where the search box posts when there is no JavaScript to answer it here.
 
 ## Deploying
 

@@ -39,7 +39,7 @@ pub fn document(
 <link rel=icon href="{root}assets/favicon.svg" type="image/svg+xml" sizes=any>
 <style>{critical}</style>
 <link rel=stylesheet href="{root}assets/site.css" media=print onload="this.media='all'">
-{state}<script type=module>import init from "{root}assets/web_store.js";await init();</script>
+{state}<script type=module src="{root}assets/store.js"></script>
 </head>
 <body>
 <a class=skip href="#main">Skip to content</a>
