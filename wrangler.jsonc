@@ -1,0 +1,14 @@
+{
+  "name": "web-store",
+  "private": true,
+  "pages_build_output_dir": "dist",
+  // Read by two readers. Cloudflare's builder uses `pages_build_output_dir` as the
+  // directory to publish, so the setting lives here rather than in the project's
+  // dashboard configuration, where a rebuild of the project would silently drop it.
+  // `compatibility_date` names the runtime the edge hands the files out from; there are
+  // no Functions on this site, so it is a formality - but a required one.
+  //
+  // There is no `build` command in this file: Pages runs the build command from the
+  // project's settings, and `npm run build` is what it should be.
+  "compatibility_date": "2026-12-01"
+}

@@ -17,6 +17,8 @@ install button it could not honour would be a promise the site does not keep.
 | `build/` | `site-build`: reads Alpine's indexes, writes every page and both data files. |
 | `site/` | The browser module: the list, redrawn under a keystroke. |
 | `assets/`, `static/` | The stylesheets, the artwork, `robots.txt` and `_headers`. |
+| `scripts/build.sh` | The build, as Cloudflare's builder runs it: wasm-pack, then the generator. |
+| `scripts/rust.sh` | Installs rustup under `target/` when the machine has no Rust. Pages' build image is such a machine. |
 | `scripts/smoke.mjs` | Boots the built module against the built page in a DOM small enough to read. |
 
 The catalogue itself comes from `ufstore-core`, `ufstore-apk` and `ufstore-catalog` in
@@ -26,9 +28,11 @@ the build prints the revision it used.
 
 ## Build and check locally
 
-Node.js 22 (see `.node-version`) and Rust via `rustup`: `rust-toolchain.toml` selects the
-stable channel and the `wasm32-unknown-unknown` target, so rustup installs the target on
-the first cargo command.
+Node.js 22 (see `.node-version`). Rust is not required to be installed: `scripts/build.sh`
+uses the cargo it finds, and installs rustup under `target/rust-bootstrap/` when there is
+none, which is what lets Cloudflare's Rust-free build image publish this site.
+`rust-toolchain.toml` selects the stable channel and the `wasm32-unknown-unknown` target,
+so rustup installs the target on the first cargo command either way.
 
 ```sh
 npm ci
@@ -92,26 +96,37 @@ is where the search box posts when there is no JavaScript to answer it here.
 
 ## Deploying
 
-`.github/workflows/site.yml` builds, checks and publishes. Pages' own builder has no Rust,
-so the artefact is made in Actions and uploaded with `wrangler pages deploy`.
+Cloudflare's builder makes the published site, from this repository, the same way it makes
+[pkgs.uflinux.org](https://pkgs.uflinux.org/). Its image has Node and no Rust, which is
+what `scripts/rust.sh` is for: it installs rustup under `target/` on the first build and
+nothing on every build after that. The build command is `npm run build` and the output
+directory is `dist`, named in `wrangler.jsonc` so the setting is in the repository rather
+than only in the dashboard.
 
-| Secret | What it is |
+| Setting | Value |
 | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | An API token with *Cloudflare Pages: Edit*. |
-| `CLOUDFLARE_ACCOUNT_ID` | The account the `web-store` project lives in. |
+| Build command | `npm run build` |
+| Build output directory | `dist` - from `wrangler.jsonc`, not from the form |
+| Node | 22, from `.node-version` |
+| Secret | `CLOUDFLARE_PAGES_DEPLOY_HOOK`, a deploy hook for the project |
 
-In the Pages project, set **Build system** to *Direct upload* (nothing to build there),
-add `store.uflinux.org` as a custom domain, and point DNS at Pages - the record must be a
-proxied CNAME to `web-store.pages.dev`, which Cloudflare offers once the domain is added.
+Then add `store.uflinux.org` as a custom domain and point DNS at Pages: the record must be
+a proxied CNAME to `web-store.pages.dev`, which Cloudflare offers once the domain is added.
+The existing `store` A record has to go first, or the domain keeps resolving to an origin
+that has never heard of this site.
 
-The workflow runs on a push to `main`, on every pull request (build and checks only), and
-every day at 06:00 UTC. The daily run compares the catalogue it just built with the
-fingerprint the live site publishes and publishes only when they differ. Run it by hand
-with:
+`.github/workflows/site.yml` runs the checks - formatting, clippy on the host and on
+`wasm32-unknown-unknown`, the tests, a full build, the smoke test - on a push to `main`, on
+every pull request, and every day at 06:00 UTC. It does not upload anything: a push is a
+change to code, and Pages builds that commit itself. Only the daily run has to ask for a
+build, and only when it is worth one. It compares the catalogue it just built with the
+fingerprint the live site publishes at `/data/catalog.sha256` and POSTs the deploy hook if
+they differ, so an ordinary day with an ordinary Alpine is a workflow run that reads one
+hash and finishes. Run it by hand with:
 
 ```sh
 gh workflow run site.yml --repo UFlinux-project/web-store
 ```
 
-A failed run leaves the last successful deployment serving the site, so a day when Alpine
+A failed build leaves the last successful deployment serving the site, so a day when Alpine
 is unreachable is a day with yesterday's list, and the page says which day it is.

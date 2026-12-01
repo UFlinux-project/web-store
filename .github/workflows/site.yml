@@ -1,14 +1,13 @@
 name: site
 
-# One workflow for a build's whole life, because what is worth publishing is the bytes
-# that passed the checks: a deploy job that rebuilt from the commit would publish a
-# second, untested build of the same source, and the two can differ by more than a
-# timestamp when a build reads the network.
+# One workflow, because the job here is to answer a question and then maybe ask for a
+# build: is today's catalogue different from the one the site serves?
 #
-# There is no Cloudflare build here on purpose. Pages builds run in a Node container
-# with no Rust, and the site's catalogue is read from Alpine's indexes at build time by
-# Rust code shared with the desktop store. So the artefact is made here and uploaded,
-# and Pages is the thing that serves it.
+# Cloudflare's own builder makes the published artefact, from this repository, on the
+# same commit - the same way `packages` works. So this workflow does not upload a site;
+# it checks the code that would make one, and on the daily schedule it decides whether a
+# rebuild is worth asking for. Pages' builder has no Rust, so a build here is also how a
+# broken `Cargo.toml` is caught before it takes down the deployment.
 
 on:
   push:
@@ -31,6 +30,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      # The fingerprint the refresh job compares against the live site. A step output
+      # rather than an artefact: the artefact itself is what Pages builds, and nine
+      # megabytes of it only has to be stored once, by the thing that publishes it.
+      catalog: ${{ steps.summarise.outputs.catalog }}
+      date: ${{ steps.summarise.outputs.date }}
     steps:
       - uses: actions/checkout@v4
       # `rust-toolchain.toml` asks for the wasm32 target, so rustup installs it on the
@@ -44,61 +49,64 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p uflinux-web-store --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test --workspace --exclude uflinux-web-store
-      # wasm-pack, then the generator: the pages link the module, so a build without it
-      # is refused rather than shipped broken.
+      # The same command Cloudflare's builder runs, so a green job here means a green
+      # build there: one script, two readers.
       - run: npm run build
       # The module against the page it will actually run on.
       - run: node scripts/smoke.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: dist
-          retention-days: 7
+      - id: summarise
+        run: |
+          built_at=$(sed -n 's/.*"built_at":\([0-9]*\).*/\1/p' dist/data/state.json)
+          {
+            echo "catalog=$(cat dist/data/catalog.sha256)"
+            echo "date=$(date -u -d "@$built_at" +%Y-%m-%d)"
+          } >> "$GITHUB_OUTPUT"
+      # What the build produced, on the run's own page: the numbers are the reason the
+      # search is a scan and the budgets are the reason the list stays a screen, and a
+      # figure nobody reads is a figure that drifts. The log carries the rest.
+      - name: Summarise
+        run: |
+          {
+            echo "### Built"
+            echo
+            echo "- Catalogue \`${{ steps.summarise.outputs.catalog }}\`, from ${{ steps.summarise.outputs.date }}"
+            echo "- \`index.html\` $(wc -c < dist/index.html) bytes; applications $(du -h "dist/assets/apps-"*.bin | cut -f1), all packages $(du -h "dist/assets/all-"*.bin | cut -f1), module $(du -h dist/assets/web_store_bg.wasm | cut -f1), before compression"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-  deploy:
+  refresh:
+    name: Ask for a build when the catalogue moved
     needs: build
-    if: github.event_name != 'pull_request'
+    # A push or a pull request is a change to the code, and Pages builds those itself,
+    # from the commit, without being asked. Only the schedule has to make the request.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist
-      - id: decide
+      - id: compare
         env:
+          WANT: ${{ needs.build.outputs.catalog }}
           # Asked of the `pages.dev` hostname rather than the custom domain: it is the
           # same deployment, and it answers even when the domain's DNS is the thing
           # that is broken, which is the failure this step would otherwise not see.
           LIVE: https://web-store.pages.dev/data/catalog.sha256
-          EVENT: ${{ github.event_name }}
         run: |
-          # The daily run is a poll, not an order: the index changed, or it did not. The
-          # site publishes the fingerprint of its own catalogue, so the question is
-          # asked of the live site and not of a build log. A push always deploys: the
-          # code changed even when the data did not.
-          want=$(cat dist/data/catalog.sha256)
           have=$(curl -fsS --max-time 20 "$LIVE" 2>/dev/null | tr -d '\r\n' || true)
-          echo "built=$want" >> "$GITHUB_OUTPUT"
-          echo "live=$have" >> "$GITHUB_OUTPUT"
-          if [ "$EVENT" = schedule ] && [ "$want" = "$have" ]; then
-            echo skip=true >> "$GITHUB_OUTPUT"
-          else
-            echo skip=false >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.decide.outputs.skip == 'true'
-        run: echo "The live site already holds this catalogue (${{ steps.decide.outputs.built }}); nothing to publish." >> "$GITHUB_STEP_SUMMARY"
-      - name: Publish
-        if: steps.decide.outputs.skip != 'true'
-        # The pinned wrangler from `package.json`, not a fresh download: the deploy and
-        # the build should not disagree about what a deployment is.
-        run: ./node_modules/.bin/wrangler pages deploy dist --project-name web-store --branch main --commit-dirty=true
+          {
+            echo "built=$WANT"
+            echo "live=$have"
+            echo "skip=$([ "$WANT" = "$have" ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.compare.outputs.skip == 'true'
+        run: |
+          echo "The site already serves this catalogue (\`${{ steps.compare.outputs.built }}\`), so no build was requested." >> "$GITHUB_STEP_SUMMARY"
+      - name: Request a build
+        if: steps.compare.outputs.skip != 'true'
+        # A deploy hook: a POST, and Pages clones main and runs `npm run build`. The
+        # alternative was to build here and upload with wrangler, which needs a token
+        # and an account id, and would mean the site is built by two different machines
+        # that agree only by luck.
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HOOK: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_HOOK }}
+        run: |
+          answer=$(curl -fsS --max-time 60 -X POST "$HOOK")
+          echo "Alpine's indexes changed: requested a build of main (\`${{ steps.compare.outputs.built }}\`, was \`${{ steps.compare.outputs.live }}\`). $answer" >> "$GITHUB_STEP_SUMMARY"
