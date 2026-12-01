@@ -20,6 +20,8 @@ ufstore-apk.workspace = true
 ufstore-catalog.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+scraper = { version = "0.29", default-features = false }
+url = "2"
 sha2 = "0.10"
 # Only to report what an asset would weigh compressed, which is what a visitor
 # actually downloads. Pure Rust, and already in the tree through `ufstore-apk`.

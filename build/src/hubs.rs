@@ -69,7 +69,7 @@ pub struct Hub {
 /// Held beside the catalogue rather than inside it: the catalogue's binary format is
 /// the desktop's, and it has no field for a screenshot or a developer. Pages are
 /// written from this; the browser module never sees it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Rich {
     pub id: String,
     pub name: String,
@@ -97,10 +97,7 @@ pub struct Feed {
     /// What went wrong, in the words the build prints. A hub that answered nothing
     /// at all is caught by the row floor in `main`, not here.
     pub warnings: Vec<String>,
-    /// The bytes this feed's part of the fingerprint is computed from: the catalogue
-    /// file decompressed, or the list of ids. Not the summary, and not the compressed
-    /// file - both carry a timestamp, and a hub that republished the same applications
-    /// changed nothing about what this site says.
+    /// Decompressed AppStream or sorted FlatPark refs and parsed listing metadata.
     pub fingerprint_bytes: Vec<u8>,
 }
 
@@ -271,7 +268,12 @@ fn read_summary(
     }
     let mut sorted = ids.clone();
     sorted.sort();
-    (ids, rich, sorted.join("\n").into_bytes())
+    let fingerprint = flatpark_fingerprint(&sorted, &rich);
+    (ids, rich, fingerprint)
+}
+
+fn flatpark_fingerprint(ids: &[String], rich: &BTreeMap<String, Rich>) -> Vec<u8> {
+    serde_json::to_vec(&(ids, rich)).expect("FlatPark metadata contains only serializable fields")
 }
 
 /// A fixture's own file for one hub: `<hub key><suffix>`, with the colon in the key
@@ -445,10 +447,16 @@ impl Feed {
     /// The offers to hand the catalogue builder, one per application the hub
     /// described. An id the hub gave no words for contributes nothing: a row that can
     /// only say a component id is not a row worth having.
-    pub fn offers(&self) -> Vec<FlatpakOffer> {
+    pub fn offers(&self, metadata: &BTreeMap<String, Rich>) -> Vec<FlatpakOffer> {
         self.rich
             .values()
-            .map(|rich| rich.offer(&self.hub))
+            .map(|rich| {
+                let mut offer = metadata[&shared::catalogue_key(&rich.id)].offer(&self.hub);
+                offer.id.clone_from(&rich.id);
+                offer.branch = format!("{}/x86_64/stable", rich.id);
+                offer.runtime.clone_from(&rich.runtime);
+                offer
+            })
             .collect()
     }
 
@@ -458,7 +466,46 @@ impl Feed {
     }
 }
 
+pub fn preferred_metadata(feeds: &[Feed]) -> BTreeMap<String, Rich> {
+    let mut metadata = BTreeMap::<String, Rich>::new();
+    for feed in feeds {
+        for (id, rich) in feed.described() {
+            metadata
+                .entry(shared::catalogue_key(id))
+                .and_modify(|preferred| preferred.fill_missing(rich))
+                .or_insert_with(|| rich.clone());
+        }
+    }
+    metadata
+}
+
 impl Rich {
+    fn fill_missing(&mut self, fallback: &Self) {
+        fn fallback_empty<T: Default>(_: &T) -> T {
+            T::default()
+        }
+        macro_rules! fill {
+            ($($field:ident),+) => {
+                $(if self.$field == fallback_empty(&self.$field) {
+                    self.$field = fallback.$field.clone();
+                })+
+            };
+        }
+        fill!(
+            name,
+            summary,
+            description,
+            categories,
+            keywords,
+            license,
+            homepage,
+            developer,
+            icon,
+            screenshots,
+            featured_preview
+        );
+    }
+
     /// The offer the catalogue builder takes, in the desktop's own words.
     ///
     /// A flatpak's size is not in a hub's metadata at all - the download and the
@@ -490,57 +537,130 @@ impl Rich {
     }
 }
 
-/// FlatPark's page for one application: a `<title>` and two descriptions.
-///
-/// There is no API - `/api/v1/app/<id>` is a 404 - so the page's own metadata *is*
-/// the machine-readable interface, and it is a marketing sentence rather than a
-/// summary: `Install AniCraft on Linux — Flatpak | FlatPark`, and a description that
-/// spends its first clause on FlatPark. Both are stripped to the part about the
-/// application, and where the sentence has stopped matching the shape, the id's own
-/// spelling is used for the name and nothing is said for the summary. A storefront
-/// that invents a one-liner is the thing that gets argued with at review.
+const FLATPARK_ORIGIN: &str = "https://flatpark.org";
+
 fn flatpark_document(id: &str, text: &str) -> Option<Rich> {
-    let title = meta(text, "property", "og:title").unwrap_or_default();
-    let name = application_name(&title).or_else(|| {
-        id.rsplit('.')
-            .next()
-            .filter(|last| !last.is_empty())
-            .map(shared::title_case)
-    })?;
-    let description = meta(text, "name", "description").unwrap_or_default();
+    use scraper::{Element, Html, Selector};
+
+    let document = Html::parse_document(text);
+    let select = |query| Selector::parse(query).expect("static FlatPark selector");
+    let listing = document
+        .select(&select("script[type='application/ld+json']"))
+        .filter_map(|script| {
+            serde_json::from_str::<serde_json::Value>(&script.text().collect::<String>()).ok()
+        })
+        .find(|listing| listing["@type"].as_str() == Some("SoftwareApplication"))
+        .unwrap_or_default();
+    let field = |pointer| {
+        listing
+            .pointer(pointer)?
+            .as_str()
+            .filter(|value| !value.trim().is_empty())
+    };
+    let meta = |query| document.select(&select(query)).next()?.attr("content");
+    let name = field("/name")
+        .map(str::to_owned)
+        .or_else(|| meta("meta[property='og:title']").and_then(application_name))
+        .or_else(|| {
+            id.rsplit('.')
+                .next()
+                .filter(|part| !part.is_empty())
+                .map(shared::title_case)
+        })?;
+    let summary = field("/description").map(str::to_owned).unwrap_or_else(|| {
+        marketing_stripped(meta("meta[name='description']").unwrap_or_default())
+    });
+    let description = document
+        .select(&select("h2"))
+        .find(|heading| heading.text().collect::<String>().trim() == "About")
+        .and_then(|heading| heading.next_sibling_element())
+        .map(|body| body.inner_html())
+        .filter(|html| crate::markup::description(html).is_some());
+    let detail = |label| {
+        document
+            .select(&select("dt"))
+            .find(|term| term.text().collect::<String>().trim() == label)
+            .and_then(|term| term.next_sibling_element())
+            .filter(|value| value.value().name() == "dd")
+    };
+    let detail_text = |label| {
+        detail(label)
+            .map(|value| value.text().collect::<String>().trim().to_owned())
+            .filter(|value| !value.is_empty())
+    };
+    let icon = field("/image")
+        .and_then(|url| flatpark_media(url, "/icons/"))
+        .or_else(|| {
+            document
+                .select(&select("main img[src]"))
+                .filter_map(|img| img.attr("src"))
+                .find_map(|url| flatpark_media(url, "/icons/"))
+        });
+    let mut screenshots = Vec::new();
+    for url in document
+        .select(&select("main figure img[src]"))
+        .filter_map(|img| img.attr("src"))
+        .filter_map(|url| flatpark_media(url, "/screenshots/"))
+    {
+        if !screenshots.contains(&url) {
+            screenshots.push(url);
+        }
+    }
+
     Some(Rich {
         id: id.to_string(),
         name,
-        summary: marketing_stripped(&description),
-        description: None,
-        categories: Vec::new(),
-        keywords: Vec::new(),
-        license: None,
-        homepage: None,
-        developer: Some("FlatPark".to_string()),
-        icon: None,
-        screenshots: Vec::new(),
-        featured_preview: None,
-        runtime: None,
+        summary,
+        description,
+        categories: field("/applicationCategory")
+            .and_then(flatpark_category)
+            .map(str::to_owned)
+            .into_iter()
+            .collect(),
+        license: detail_text("License"),
+        homepage: detail("Website")
+            .and_then(|value| value.select(&select("a[href]")).next())
+            .and_then(|link| link.attr("href"))
+            .and_then(|href| url::Url::parse(href).ok())
+            .filter(|url| url.scheme() == "https")
+            .map(|url| url.to_string()),
+        developer: field("/author/name")
+            .map(str::to_owned)
+            .or_else(|| detail_text("Developer")),
+        icon,
+        screenshots,
+        runtime: detail("Runtime")
+            .and_then(|value| value.attr("title").map(str::to_owned))
+            .or_else(|| detail_text("Runtime")),
+        ..Rich::default()
     })
 }
 
-/// The `content` of the `<meta>` whose given attribute has the given name.
-fn meta(html: &str, attribute: &str, name: &str) -> Option<String> {
-    let mut at = 0;
-    while let Some(offset) = html[at..].find("<meta") {
-        let start = at + offset;
-        let end = html[start..].find('>')?;
-        let tag = &html[start..start + end];
-        at = start + end;
-        if !tag.contains(&format!("{attribute}=\"{name}\"")) {
-            continue;
-        }
-        let (_, rest) = tag.split_once("content=\"")?;
-        let value = rest.split('"').next()?;
-        return Some(crate::markup::entities(value));
+fn flatpark_media(value: &str, directory: &str) -> Option<String> {
+    let origin = url::Url::parse(FLATPARK_ORIGIN).expect("valid FlatPark origin");
+    let url = origin.join(value).ok()?;
+    (url.origin() == origin.origin()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path().starts_with(directory))
+    .then(|| url.to_string())
+}
+
+fn flatpark_category(label: &str) -> Option<&'static str> {
+    match label {
+        "Graphics & Design" => Some("Graphics"),
+        "Audio & Video" | "Multimedia" => Some("AudioVideo"),
+        "Communication" => Some("Communication"),
+        "Development" => Some("Development"),
+        "Education" => Some("Education"),
+        "Games" => Some("Game"),
+        "Internet" | "Network" => Some("Network"),
+        "Office" | "Productivity" => Some("Office"),
+        "Science" => Some("Science"),
+        "System" => Some("System"),
+        "Utilities" => Some("Utility"),
+        _ => None,
     }
-    None
 }
 
 /// The part of `Install AniCraft on Linux — Flatpak | FlatPark` that is the name.
@@ -612,7 +732,68 @@ mod tests {
             rich.summary, "Draw and animate 2D vector art on a timeline.",
             "upstream's own sentence, minus FlatPark's own clause, full stop and all"
         );
-        assert_eq!(rich.developer.as_deref(), Some("FlatPark"));
+        assert_eq!(rich.developer, None);
+    }
+
+    #[test]
+    fn flatpark_listing_enriches_the_offer_and_changes_the_refresh_fingerprint() {
+        let id = "ai.storyteller.anicraft";
+        let html = r#"<script type='application/ld+json'>{bad json}</script>
+            <script type='application/ld+json'>{
+                "@type":"SoftwareApplication","name":"AniCraft","description":"Animate vector art",
+                "image":"/icons/anicraft.png","applicationCategory":"Graphics & Design",
+                "author":{"name":"ArtCraft Team"}
+            }</script>
+            <main><figure><img alt='Stage' src='/screenshots/anicraft.webp'></figure>
+            <figure><img src='https://flatpark.org.evil.example/screenshots/anicraft.webp'></figure>
+            <h2>About</h2><div><p>Edit keyframes.</p><script>hidden()</script></div>
+            <dl><div><dt>License</dt><dd>MIT</dd></div>
+            <div><dt>Runtime</dt><dd title='org.freedesktop.Platform//26.08'>Freedesktop</dd></div>
+            <div><dt>Website</dt><dd><a href='https://example.com/'>Home</a></dd></div></dl></main>"#;
+        let rich = flatpark_document(id, html).expect("listing");
+        let offer = rich.offer(&Hub::flatpark());
+        assert_eq!(offer.icons, ["https://flatpark.org/icons/anicraft.png"]);
+        assert_eq!(offer.categories, ["Graphics"]);
+        assert_eq!(offer.license.as_deref(), Some("MIT"));
+        assert_eq!(offer.homepage.as_deref(), Some("https://example.com/"));
+        assert_eq!(
+            offer.runtime.as_deref(),
+            Some("org.freedesktop.Platform//26.08")
+        );
+        assert_eq!(rich.developer.as_deref(), Some("ArtCraft Team"));
+        assert_eq!(
+            rich.screenshots,
+            ["https://flatpark.org/screenshots/anicraft.webp"]
+        );
+        assert_eq!(
+            rich.description
+                .as_deref()
+                .and_then(crate::markup::description)
+                .as_deref(),
+            Some("<p>Edit keyframes.</p>")
+        );
+
+        let ids = [id.to_owned()];
+        let first = BTreeMap::from([(id.to_owned(), rich.clone())]);
+        let updated = flatpark_document(id, &html.replace("Edit keyframes.", "Add keyframes."))
+            .expect("updated listing");
+        let second = BTreeMap::from([(id.to_owned(), updated)]);
+        assert_ne!(
+            flatpark_fingerprint(&ids, &first),
+            flatpark_fingerprint(&ids, &second)
+        );
+
+        let mut flathub = Rich {
+            icon: Some("https://dl.flathub.org/media/anicraft.png".to_owned()),
+            ..Rich::default()
+        };
+        flathub.fill_missing(&rich);
+        assert_eq!(
+            flathub.icon.as_deref(),
+            Some("https://dl.flathub.org/media/anicraft.png")
+        );
+        assert_eq!(flathub.description, rich.description);
+        assert!(flatpark_media("//other.example/icons/test.png", "/icons/").is_none());
     }
 
     #[test]

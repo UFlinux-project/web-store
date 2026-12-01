@@ -154,14 +154,6 @@ impl Page<'_> {
                 icon("chevron")
             )
         };
-        // The switch sits at the top of the page, level with its heading, rather than in
-        // the navbar. The navbar is the one thing the four sites share word for word; a
-        // reader who wants the other view of the same catalogue is choosing it, not
-        // navigating, and a choice belongs with the page it is offered on.
-        let site_switch = format!(
-            r#"<a class=site-switch href="https://pkgs.uflinux.org/{prefix}">{}</a>"#,
-            tr("Show Packages instead", "Místo toho zobrazit balíčky")
-        );
         let state_html = state.map_or_else(String::new, |json| {
             format!("<script type=application/json id=store-data>{json}</script>")
         });
@@ -192,6 +184,7 @@ impl Page<'_> {
 <link rel=icon href="{assets}assets/favicon.svg" type="image/svg+xml">
 <style>{critical}</style>
 <link rel=stylesheet href="{assets}assets/site.css?v={shell_version}">
+<link rel=stylesheet href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&amp;display=swap">
 {state_html}{script}
 </head>
 <body>
@@ -218,7 +211,7 @@ impl Page<'_> {
     </form>
     <nav aria-label="{store_nav}" class=store-nav>{discover}{all_apps}{categories}</nav>
   </aside>
-  <main id=main tabindex=-1>{site_switch}{body}</main>
+  <main id=main tabindex=-1>{body}</main>
 </div>
 <footer class=site-footer>
   <a class=brand href="https://uflinux.org/{prefix}" translate=no>UFlinux.</a>
@@ -278,6 +271,15 @@ impl Page<'_> {
             .clone()
             .unwrap_or_else(|| tr("All apps", "Všechny aplikace").into());
         let discover = self.route.is_empty();
+        let site_switch = if discover {
+            format!(
+                r#"<a class=site-switch href="https://pkgs.uflinux.org/{}">{}</a>"#,
+                self.locale.prefix(),
+                tr("Show Packages instead", "Místo toho zobrazit balíčky")
+            )
+        } else {
+            String::new()
+        };
         let root = self.locale_root();
         let cards = rows
             .iter()
@@ -287,6 +289,7 @@ impl Page<'_> {
         let body = format!(
             r#"
 <section id=shelves{discover_hidden}>
+  {site_switch}
   <header class=page-heading><h1>{heading}</h1><p>{intro}</p></header>
   {features}
 </section>

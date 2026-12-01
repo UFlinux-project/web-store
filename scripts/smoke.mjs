@@ -25,6 +25,7 @@ if (!pagePath) {
   for (const [page, search] of [
     ["index.html", ""],
     ["apps/index.html", "?q=firefox"],
+    ["apps/index.html", "?q=anicraft"],
     ["cs/index.html", "?q=firefox"],
     ["cs/all/index.html", ""],
     [`cs/category/${category}/index.html`, "?q=firefox"],
@@ -35,11 +36,22 @@ if (!pagePath) {
   assert.equal(binaries.length, 1);
   assert.match(binaries[0], /^apps-/);
   assert.ok(existsSync(resolve(assets, "fa-solid-900.woff2")));
-  assert.match(readFileSync(resolve(dist, "_headers"), "utf8"), /font-src 'self'/);
+  assert.doesNotMatch(readFileSync(resolve(dist, "404.html"), "utf8"), /class=site-switch/);
+  const policies = readFileSync(resolve(dist, "_headers"), "utf8");
+  assert.match(policies, /font-src 'self' https:\/\/fonts\.gstatic\.com/);
+  assert.match(policies, /style-src [^;]*https:\/\/fonts\.googleapis\.com/);
+  assert.match(policies, /img-src [^;]*https:\/\/flatpark\.org/);
+  const anicraft = readFileSync(resolve(dist, "app/ai.storyteller.anicraft.html"), "utf8");
+  assert.match(anicraft, /https:\/\/flatpark\.org\/icons\/ai\.storyteller\.anicraft\./);
+  assert.match(anicraft, /https:\/\/flatpark\.org\/screenshots\/ai\.storyteller\.anicraft-/);
+  assert.match(anicraft, /<div class=description><p>/);
+  assert.match(anicraft, /ArtCraft Team/);
   const shelves = JSON.parse(readFileSync(resolve(import.meta.dirname, "../data/shelves.json"), "utf8"));
   const picks = shelves.shelves.find(({ id }) => id === "hand").ids;
   for (const prefix of ["", "cs/"]) {
     const home = readFileSync(resolve(dist, prefix, "index.html"), "utf8");
+    const discover = home.match(/<section id=shelves>.*?<\/section>/s)?.[0] ?? "";
+    assert.ok(discover.includes(`class=site-switch href="https://pkgs.uflinux.org/${prefix}"`));
     const featured = home.match(/<section class=featured\b.*?<\/section>/s)?.[0] ?? "";
     const expected = picks.map((id) => `app/${id.toLowerCase()}.html`)
       .filter((path) => existsSync(resolve(dist, prefix, path)));
@@ -49,6 +61,7 @@ if (!pagePath) {
     }
     assert.ok(Buffer.byteLength(home) < 60 * 1024);
     const firefox = readFileSync(resolve(dist, prefix, "app/org.mozilla.firefox.html"), "utf8");
+    assert.doesNotMatch(firefox, /class=site-switch/);
     assert.deepEqual([...firefox.matchAll(/href="appstream:\/\/([^"]+)"/g)].map((match) => match[1]), ["org.mozilla.firefox"]);
     const ordered = [...firefox.match(/<dl class=facts>.*?<dd class=source-tags>(.*?)<\/dd>/s)[1].matchAll(/<span class=source-tag><span>(.*?)<\/span><small>(.*?)<\/small>/g)]
       .map((match) => {
@@ -64,9 +77,13 @@ if (!pagePath) {
 }
 
 const html = readFileSync(resolve(dist, pagePath), "utf8");
+assert.ok(html.includes("https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&amp;display=swap"));
 const manifest = JSON.parse(html.match(/<script type=application\/json id=store-data>([^<]*)</)[1]);
 const pathname = "/" + pagePath.replace(/index\.html$/, "");
 const initialQuery = process.argv[3] ?? "";
+if (pathname !== "/" && pathname !== "/cs/") {
+  assert.doesNotMatch(html, /class=site-switch/);
+}
 assert.ok(existsSync(resolve(dist, dirname(pagePath), manifest.apps)));
 assert.doesNotMatch(html, /show-all|class="badge"|<dd class=source-tags>/);
 const headers = readFileSync(resolve(dist, "_headers"), "utf8");
@@ -221,14 +238,18 @@ for (const match of results.innerHTML.matchAll(/href="([^"]+)"/g)) {
 const query = node("query");
 const cards = () => (results.innerHTML.match(/<li /g) ?? []).length;
 if (initialQuery) {
-  assert.equal(query.value, "firefox");
+  const term = new URLSearchParams(initialQuery).get("q");
+  assert.equal(query.value, term);
   assert.equal(node("results-heading").textContent, manifest.locale === "cs" ? "Výsledky hledání" : "Search results");
-  assert.match(results.innerHTML, /firefox/i);
-  assert.ok(languageLinks.every((link) => link.getAttribute("href").endsWith("?q=firefox")));
+  assert.ok(results.innerHTML.toLowerCase().includes(term));
+  assert.ok(languageLinks.every((link) => link.getAttribute("href").endsWith(initialQuery)));
 } else if (!node("load-sentinel").classList.contains("hidden")) {
   const first = cards();
   node("load-sentinel").dispatch("store:load-next");
   assert.ok(cards() > first);
+}
+if (initialQuery === "?q=anicraft") {
+  assert.match(results.innerHTML, /https:\/\/flatpark\.org\/icons\/ai\.storyteller\.anicraft\./);
 }
 query.value = "libc-utils";
 query.dispatch("input");

@@ -76,13 +76,8 @@ invalidate when the catalogue changes.
   link that hands off to the desktop store.
 - `cs/` mirrors the storefront in Czech. The pages in both languages share
   `assets/apps-<hash>.bin`, one content-addressed application catalogue.
-- The header is the one navbar the website, the docs and the package browser use, down to
-  their breakpoints and language menu, with *Store* marking this site. The way back to
-  [pkgs.uflinux.org](https://pkgs.uflinux.org/) is not in it: every page floats a *Show
-  Packages instead* button at its top right, level with that page's own heading, which is
-  where the package browser offers its own way across. A reader who wants versions,
-  dependencies and downloads is two clicks from the page they are on, which is what the two
-  sites are two views of.
+- The store shares its navbar with the website, docs, and package browser. Discover
+  offers a *Show Packages instead* button beside its heading.
 - `assets/store.js` loads the WebAssembly search module on listing pages. The htmx 4.0.1
   preload extension loads from cdnjs and fetches internal pages on mouseover.
 - `data/catalog.sha256` - the fingerprint the refresh workflow compares against. It covers
@@ -100,17 +95,16 @@ a name that has them. The sidebar categories come from upstream AppStream metada
 Flathub publishes its whole AppStream catalogue as one 11 MB file, so the build reads that
 one file rather than asking about four thousand applications one at a time - which is both
 polite and the difference between a twenty-second build and one that runs out of the time
-a deployment is allowed. FlatPark publishes a ref list and no metadata file, so its words
-come from its own pages, three hundred and sixty of them, eight at a time.
+a deployment is allowed. FlatPark publishes a ref list and no metadata file, so the build reads app metadata and artwork URLs from its listing pages, eight at a time.
 
 Both hub fetches warn rather than fail, and both are checked: a source that answers with
 far fewer rows than it did yesterday is an error, because the difference between *Flathub
 is having a day* and *we changed the URL* is the difference between a warning and a site
 that lost three thousand applications in silence.
 
-Pictures are hot-linked from the hubs' own CDN rather than copied, with `loading=lazy` and
+Pictures are hot-linked from the hubs' own image hosts rather than copied, with `loading=lazy` and
 `referrerpolicy=no-referrer`, and a URL from any other host is dropped at build time: the
-picture is worth less than the promise that these pages talk only to us and to that CDN.
+picture is worth less than the promise that these pages talk only to us and to those hosts.
 
 ## Indexing and external assets
 
@@ -119,9 +113,10 @@ picture is worth less than the promise that these pages talk only to us and to t
 copy of an index a search engine would rather read live.
 
 The same build serves preview and production hostnames. The storefront hosts
-Font Awesome Free locally and includes the font’s license in `assets/`. The
-content policy allows local assets and forms, the pinned htmx scripts from cdnjs,
-and app artwork from `dl.flathub.org`.
+Font Awesome Free locally and includes the font’s license in `assets/`. Ubuntu
+loads from Google Fonts in weights 400, 500, and 700. The content policy also
+allows the pinned htmx scripts from cdnjs and app artwork from `dl.flathub.org`
+and `flatpark.org`.
 
 ## Deploying
 

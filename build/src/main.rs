@@ -249,19 +249,7 @@ fn run(args: &Arguments) -> Result<Report, String> {
 
     let entries = catalogue(&feeds, &hub_feeds, aliases)?;
 
-    // What the hubs said, by component id, for the pages: the catalogue's own format is
-    // the desktop's and has no field for a screenshot or a developer.
-    let mut rich: BTreeMap<String, hubs::Rich> = BTreeMap::new();
-    for feed in &hub_feeds {
-        for (id, found) in feed.described() {
-            // Keyed by the catalogue's key rather than the hub's spelling, because the
-            // page is written for a row and a row's id is case-folded. Flathub spells
-            // most of its ids with capitals, so the difference is the difference between
-            // a page with upstream's description and one without it.
-            let key = shared::catalogue_key(id);
-            rich.entry(key).or_insert_with(|| found.clone());
-        }
-    }
+    let rich = hubs::preferred_metadata(&hub_feeds);
 
     let applications: Vec<AppEntry> = entries
         .iter()
@@ -303,13 +291,8 @@ fn run(args: &Arguments) -> Result<Report, String> {
     let document = shelves::load(Path::new(&sources::repo_file("data/shelves.json")))?;
     let (claims, notes) = shelves::resolve(&document, &apps_rows)?;
     report.warnings.extend(notes);
-    // The pointer the daily workflow compares. A hub contributes the bytes its rows were
-    // built from rather than the file they came in: an ostree summary carries a commit
-    // timestamp per ref and a gzip header carries one per download, so either would move
-    // every day and say nothing had changed. What is hashed is the hub's own content - the
-    // catalogue file decompressed, or the sorted list of refs - which is also what decides
-    // what a detail page says. A Flathub that rewords an application's description has
-    // changed this site, and a fingerprint over ids alone would not notice.
+    // Hash the hub content that drives the storefront. Archive timestamps and
+    // unrelated FlatPark page chrome do not need to trigger a fresh deployment.
     let mut bytes: Vec<(&str, &[u8])> = feeds
         .iter()
         .map(|feed| (feed.source.key.as_str(), feed.bytes.as_slice()))
@@ -360,8 +343,9 @@ pub fn catalogue(
     for feed in feeds {
         builder.add_apk_index(&feed.source, &feed.index, None);
     }
+    let metadata = hubs::preferred_metadata(hub_feeds);
     for feed in hub_feeds {
-        for offer in feed.offers() {
+        for offer in feed.offers(&metadata) {
             builder.add_flatpak(&offer);
         }
     }
