@@ -24,7 +24,7 @@
     {
       "id": "both",
       "title": "Two ways to install",
-      "subtitle": "A package and a sandboxed flatpak, the same version, your choice",
+      "subtitle": "A package and a sandboxed flatpak, and you choose which to install",
       "pick": { "also": "flatpak" }
     },
     {
