@@ -150,18 +150,21 @@ impl Row {
     /// move to the page behind the card, where one of each is a fact again. The tile and
     /// the escaping rules are shared with [`Row::html`] for the same reason the row is
     /// shared: two densities must not disagree about what a name is.
-    pub fn card_html(&self) -> String {
+    pub fn card_html_at(&self, root: &str) -> String {
         let icon = match &self.icon {
             Some(url) => Tile::Remote(url),
             None => Tile::Letters(self.letters.clone()),
         };
-        rows::card_html(rows::CardText {
-            id: &self.id,
-            name: &self.name,
-            summary: &self.summary,
-            tile: &icon.html(),
-            badge: rows::provenance(self).as_deref(),
-        })
+        rows::card_html_at(
+            rows::CardText {
+                id: &self.id,
+                name: &self.name,
+                summary: &self.summary,
+                tile: &icon.html_with_fallback(&self.letters),
+                badge: None,
+            },
+            root,
+        )
     }
 
     /// Whether the command that installs this row is `apk add`.

@@ -20,8 +20,8 @@ use std::time::Instant;
 use std::time::SystemTime;
 
 use serde::Serialize;
-use shared::esc;
 use shared::index::Rows;
+use shared::locale::Locale;
 use shared::rows;
 use shared::search;
 use shared::thousands;
@@ -50,8 +50,6 @@ pub struct Report {
     pub components: usize,
     /// Rows of a list that go into the HTML before the browser takes over.
     pub shown: usize,
-    pub all_bytes: usize,
-    pub all_gzip: usize,
     pub apps_bytes: usize,
     pub apps_gzip: usize,
     pub index_bytes: usize,
@@ -61,50 +59,13 @@ pub struct Report {
     pub files: usize,
     pub scan: Scan,
     /// Every source that contributed a row, in the order the pages name them, with the
-    /// number of rows it contributed. Printed on the front page, because a list of four
-    /// thousand programs is a claim about where they came from.
+    /// number of rows it contributed, for build diagnostics and completeness checks.
     pub sources: Vec<(String, usize)>,
-    /// The hub's own page for an application, by component id, for the one fact a detail
-    /// page cannot copy out of a hub: its own address.
-    pub hub_pages: BTreeMap<String, String>,
-    /// What went wrong somewhere that was survivable, in the words the build prints and
-    /// the front page shows.
+    /// Recoverable source and curation issues printed in the build log.
     pub warnings: Vec<String>,
 }
 
 impl Report {
-    /// The line under a heading: when the data was read and from where, and what a hub
-    /// failed to answer today.
-    ///
-    /// The warnings are on the page rather than only in the log because they change what
-    /// the list *is*: a day without Flathub is a day with three thousand fewer
-    /// applications, and a reader comparing this list to the one on their desktop is
-    /// entitled to know why they differ.
-    pub fn sources_line(&self) -> String {
-        let parts: Vec<String> = self
-            .sources
-            .iter()
-            .map(|(key, count)| format!("{} {}", rows::source_word(key), thousands(*count)))
-            .collect();
-        let mut line = format!(
-            "Catalogue from {} &middot; {}",
-            page::date(self.built_at),
-            parts.join(" &middot; ")
-        );
-        for warning in &self.warnings {
-            line.push_str(&format!(
-                " &middot; <span class=warn>{}</span>",
-                esc(warning)
-            ));
-        }
-        line
-    }
-
-    /// The hub's page for one application, when a hub offered it.
-    pub fn hub_page(&self, id: &str) -> Option<String> {
-        self.hub_pages.get(id).cloned()
-    }
-
     fn print(&self) {
         println!(
             "catalogue: {} entries - {} applications, {} system tools, {} components",
@@ -114,11 +75,9 @@ impl Report {
             println!("  {key}: {} rows", thousands(*count));
         }
         println!(
-            "assets: applications {} KB ({} KB gzipped), all packages {} KB ({} KB gzipped)",
+            "assets: applications {} KB ({} KB gzipped)",
             self.apps_bytes / 1024,
             self.apps_gzip / 1024,
-            self.all_bytes / 1024,
-            self.all_gzip / 1024,
         );
         println!(
             "pages: {} application pages, {} files in the deploy",
@@ -290,7 +249,6 @@ fn run(args: &Arguments) -> Result<Report, String> {
     // What the hubs said, by component id, for the pages: the catalogue's own format is
     // the desktop's and has no field for a screenshot or a developer.
     let mut rich: BTreeMap<String, hubs::Rich> = BTreeMap::new();
-    let mut hub_pages: BTreeMap<String, String> = BTreeMap::new();
     for feed in &hub_feeds {
         for (id, found) in feed.described() {
             // Keyed by the catalogue's key rather than the hub's spelling, because the
@@ -298,8 +256,7 @@ fn run(args: &Arguments) -> Result<Report, String> {
             // most of its ids with capitals, so the difference is the difference between
             // a page with upstream's description and one without it.
             let key = shared::catalogue_key(id);
-            rich.entry(key.clone()).or_insert_with(|| found.clone());
-            hub_pages.entry(key).or_insert_with(|| feed.hub.page(id));
+            rich.entry(key).or_insert_with(|| found.clone());
         }
     }
 
@@ -331,8 +288,6 @@ fn run(args: &Arguments) -> Result<Report, String> {
         utilities: stats.utilities,
         components: stats.components,
         shown: args.rows,
-        all_bytes: all_bytes.len(),
-        all_gzip: gzip_len(&all_bytes),
         apps_bytes: apps_bytes.len(),
         apps_gzip: gzip_len(&apps_bytes),
         index_bytes: 0,
@@ -340,7 +295,6 @@ fn run(args: &Arguments) -> Result<Report, String> {
         files: 0,
         scan,
         sources: count_by_source(&all_rows),
-        hub_pages,
         warnings,
     };
     let document = shelves::load(Path::new(&sources::repo_file("data/shelves.json")))?;
@@ -363,10 +317,9 @@ fn run(args: &Arguments) -> Result<Report, String> {
     let pointer = sources::fingerprint(&bytes);
     let wrote = write(&mut Site {
         out: &args.out,
-        all_rows: &all_rows,
         apps_rows: &apps_rows,
         apps_bytes: &apps_bytes,
-        all_bytes: &all_bytes,
+        apps_view: &apps_view,
         fingerprint: &pointer,
         report: &report,
         shelves: &claims,
@@ -379,7 +332,7 @@ fn run(args: &Arguments) -> Result<Report, String> {
     // The numbers first, then the verdicts: a build that failed a budget has to say what
     // the number was, and the workflow's log is the only place anyone will see it.
     report.print();
-    check_budgets(wrote.index, report.apps_gzip, report.all_gzip, wrote.files)?;
+    check_budgets(wrote.index, report.apps_gzip, wrote.files)?;
     check_sources(&report, args.hubs)?;
     Ok(report)
 }
@@ -477,10 +430,9 @@ fn measure(rows: &Rows, applications: &Rows) -> Scan {
 /// wrong order would compile and print the wrong repository on every page.
 struct Site<'a> {
     out: &'a Path,
-    all_rows: &'a Rows,
     apps_rows: &'a Rows,
     apps_bytes: &'a [u8],
-    all_bytes: &'a [u8],
+    apps_view: &'a CatalogView<'a>,
     fingerprint: &'a str,
     report: &'a Report,
     shelves: &'a [shelves::Shelf],
@@ -502,12 +454,11 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
     // `&mut self` to count files, and a loop over `apps_rows.items` would otherwise
     // be holding the borrow it is writing through.
     let out = site.out;
-    let all_rows = site.all_rows;
     let apps_rows = site.apps_rows;
     let report = site.report;
     let rich = site.rich;
     let apps_bytes = site.apps_bytes;
-    let all_bytes = site.all_bytes;
+    let apps_view = site.apps_view;
     let fingerprint = site.fingerprint;
     let claims = site.shelves;
     let assets = out.join("assets");
@@ -519,107 +470,131 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if (name.starts_with("apps-") || name.starts_with("all-")) && name.ends_with(".bin") {
-                let _ = std::fs::remove_file(entry.path());
+                std::fs::remove_file(entry.path()).map_err(|error| error.to_string())?;
             }
         }
     }
     std::fs::create_dir_all(&assets).map_err(|error| error.to_string())?;
     std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
-    std::fs::create_dir_all(out.join("app")).map_err(|error| error.to_string())?;
-    std::fs::create_dir_all(out.join("all")).map_err(|error| error.to_string())?;
-
-    // Content-addressed, so a refresh that changed nothing changes no URL, and a
-    // reader with an old page cached cannot fetch new data into old HTML.
     let apps_name = format!("apps-{}.bin", short_hash(apps_bytes));
-    let all_name = format!("all-{}.bin", short_hash(all_bytes));
     site.file(&assets.join(&apps_name), apps_bytes)?;
-    site.file(&assets.join(&all_name), all_bytes)?;
 
-    // A filter earns a page only when it earns a chip: a page nothing links to is
-    // a page nothing can find, and `rows::chips` says when the row is worth drawing
-    // at all - which it is not when one repository holds every application.
-    let filters = page::filters(&apps_rows.items);
-    let filters: &[rows::Filter] = if filters.len() < 2 { &[] } else { &filters };
-    for filter in filters {
-        std::fs::create_dir_all(out.join(&filter.directory)).map_err(|error| error.to_string())?;
+    let filters = rows::filters(&apps_rows.items);
+    let printed: Vec<_> = apps_rows.items.iter().take(report.shown).collect();
+    let mut sources_by_app = BTreeMap::new();
+    for index in 0..apps_view.len() {
+        if let Some(entry) = apps_view.entry_at(index) {
+            let mut seen = std::collections::BTreeSet::new();
+            // The catalogue builder already sorts offerings by desktop priority.
+            let sources: Vec<_> = entry
+                .offerings
+                .into_iter()
+                .map(|offer| offer.source_key)
+                .filter(|key| seen.insert(key.clone()))
+                .collect();
+            sources_by_app.insert(entry.id.as_str().to_string(), sources);
+        }
     }
-
-    // The front page: the shelves, then the grid, and where the data lives inline, so a
-    // browser needs no extra request to find the catalogue.
-    let printed: Vec<&shared::index::Row> = apps_rows.items.iter().take(report.shown).collect();
-    let chips = page::chips("./", &apps_rows.items, None);
-    let shelves = page::shelves_html(claims, &apps_rows.items);
-    let slices = Slices {
-        apps: &apps_name,
-        all: &all_name,
-        applications: apps_rows.items.len(),
-        total: all_rows.items.len(),
-    };
-    let index_state = state("./", &slices, report, None, false, true);
-    let index = page::index(&printed, &shelves, &chips, report, &index_state);
-    site.file(&out.join("index.html"), index.as_bytes())?;
-
-    // One page per application, so a link to one works before any script runs.
-    for row in &apps_rows.items {
-        // `page_path` already begins with `app/`, which is the directory made above.
-        let path = out.join(shared::rows::page_path(&row.id));
-        let body = page::application(row, rich.get(&row.id), report);
-        site.file(&path, body.as_bytes())?;
-    }
-
-    // One page per filter, so a chip is a link and not only a button.
-    for filter in filters {
-        let matched: Vec<&shared::index::Row> = search::search(
-            apps_rows,
-            &search::Query {
-                text: "",
-                filter: Some(&filter.token),
-                applications_only: true,
-            },
-        )
-        .into_iter()
-        .map(|hit| &apps_rows.items[hit.row])
-        .collect();
-        let chips = rows::chips("../", filters, apps_rows.items.len(), Some(&filter.token));
-        let state = state("../", &slices, report, Some(&filter.token), false, true);
-        let body = page::filtered(
-            &matched
-                .iter()
+    let filtered: Vec<_> = filters
+        .iter()
+        .map(|filter| {
+            let hits = search::search(
+                apps_rows,
+                &search::Query {
+                    text: "",
+                    filter: Some(&filter.token),
+                    applications_only: true,
+                },
+            );
+            let total = hits.len();
+            let rows: Vec<_> = hits
+                .into_iter()
                 .take(report.shown)
-                .copied()
-                .collect::<Vec<_>>(),
-            &chips,
-            report,
-            &state,
-            filter,
-        );
-        site.file(
-            &out.join(&filter.directory).join("index.html"),
-            body.as_bytes(),
-        )?;
+                .map(|hit| &apps_rows.items[hit.row])
+                .collect();
+            (filter, rows, total)
+        })
+        .collect();
+    let mut index_len = 0;
+    for locale in [Locale::En, Locale::Cs] {
+        let folder = out.join(locale.prefix());
+        let page = page::Page {
+            locale,
+            depth: 0,
+            route: "",
+            filters: &filters,
+        };
+        let manifest = state(&page, &apps_name, report, None);
+        let features = page.features(claims, &apps_rows.items, rich);
+        let index = page.listing(&printed, apps_rows.items.len(), None, &features, &manifest);
+        site.document(&folder.join("index.html"), &index)?;
+        index_len = index_len.max(index.len());
+        if locale == Locale::En {
+            site.file(&data.join("state.json"), manifest.as_bytes())?;
+        }
+        for route in ["apps/", "all/"] {
+            let page = page::Page {
+                locale,
+                depth: 1,
+                route,
+                filters: &filters,
+            };
+            let manifest = state(&page, &apps_name, report, None);
+            let html = page.listing(&printed, apps_rows.items.len(), None, "", &manifest);
+            site.document(&folder.join(route).join("index.html"), &html)?;
+        }
+        for (filter, rows, total) in &filtered {
+            let route = format!("{}/", filter.directory);
+            let page = page::Page {
+                locale,
+                depth: 2,
+                route: &route,
+                filters: &filters,
+            };
+            let manifest = state(&page, &apps_name, report, Some(&filter.token));
+            let html = page.listing(rows, *total, Some(filter), "", &manifest);
+            site.document(&folder.join(&route).join("index.html"), &html)?;
+        }
+        for row in &apps_rows.items {
+            let route = rows::page_path(&row.id);
+            let page = page::Page {
+                locale,
+                depth: 1,
+                route: &route,
+                filters: &filters,
+            };
+            let sources = &sources_by_app[&row.id];
+            let html = page.application(row, rich.get(&row.id), sources);
+            site.document(&folder.join(&route), &html)?;
+        }
+        let page = page::Page {
+            locale,
+            depth: 0,
+            route: "404.html",
+            filters: &filters,
+        };
+        site.document(&folder.join("404.html"), &page.not_found())?;
     }
 
-    let all_state = state("../", &slices, report, None, true, false);
-    let body = page::all_packages(report, &all_state);
-    site.file(&out.join("all/index.html"), body.as_bytes())?;
-    let body = page::not_found();
-    site.file(&out.join("404.html"), body.as_bytes())?;
-
-    // The pointer the daily workflow compares, and the state a reader can see.
     let pointer = format!("{fingerprint}\n");
     site.file(&data.join("catalog.sha256"), pointer.as_bytes())?;
-    let state = format!("{index_state}\n");
-    site.file(&data.join("state.json"), state.as_bytes())?;
 
     site.copy_static()?;
     Ok(Wrote {
-        index: index.len(),
+        index: index_len,
         pages: apps_rows.items.len(),
         files: site.written,
     })
 }
 
 impl Site<'_> {
+    fn document(&mut self, path: &Path, html: &str) -> Result<(), String> {
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        }
+        self.file(path, html.as_bytes())
+    }
+
     /// Writes one file and counts it, because the deploy's file count is a platform
     /// limit and the only honest way to know it is to count the writes.
     fn file(&mut self, path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -658,6 +633,8 @@ impl Site<'_> {
             "logo.svg",
             "favicon.svg",
             "LOGO-LICENSE.txt",
+            "fa-solid-900.woff2",
+            "FONT-AWESOME-LICENSE.txt",
         ] {
             let from = here.join("assets").join(name);
             let bytes =
@@ -676,60 +653,30 @@ impl Site<'_> {
     }
 }
 
-/// The two slices a page may fetch, and how big they are.
-///
-/// Grouped because every page needs the same four facts about the data and none of
-/// them can be derived in the browser: the names carry the hash of their own bytes,
-/// and the counts are what a status line says before a single row has arrived.
-struct Slices<'a> {
-    apps: &'a str,
-    all: &'a str,
-    applications: usize,
-    total: usize,
-}
-
-/// The inline state the browser module reads.
-///
-/// The root is in it because the page that carries it is not always at the site
-/// root: every path the module fetches is relative to the document that names it.
-fn state(
-    root: &str,
-    slices: &Slices,
-    report: &Report,
-    filter: Option<&str>,
-    all_page: bool,
-    cards: bool,
-) -> String {
+/// The localized app listing and the shared catalogue it reads.
+fn state(page: &page::Page<'_>, apps: &str, report: &Report, filter: Option<&str>) -> String {
     #[derive(Serialize)]
     struct State<'a> {
         root: &'a str,
         apps: String,
-        all: String,
+        locale: &'a str,
         built_at: i64,
-        applications: usize,
-        total: usize,
         shown: usize,
-        all_page: bool,
-        /// Whether this page's list is a grid of cards, so the module draws the shape
-        /// the page was generated with rather than the one it prefers.
-        cards: bool,
         filter: Option<&'a str>,
         store: &'a str,
     }
     let state = State {
-        root,
-        apps: format!("{root}assets/{}", slices.apps),
-        all: format!("{root}assets/{}", slices.all),
+        root: page.locale_root(),
+        apps: format!("{}assets/{apps}", page.site_root()),
+        locale: page.locale.code(),
         built_at: report.built_at,
-        applications: slices.applications,
-        total: slices.total,
         shown: report.shown,
-        all_page,
-        cards,
         filter,
         store: sources::STORE_REVISION,
     };
-    serde_json::to_string(&state).unwrap_or_else(|_| "{}".to_string())
+    serde_json::to_string(&state)
+        .expect("serializable store manifest")
+        .replace('<', "\\u003c")
 }
 
 fn short_hash(bytes: &[u8]) -> String {
@@ -764,12 +711,7 @@ fn gzip_len(bytes: &[u8]) -> usize {
 /// A build that exceeds one fails rather than warns, because a warning in a log
 /// nobody reads is how a site ends up slow, and the fix is always clearest at the
 /// moment the number moves.
-fn check_budgets(
-    index_len: usize,
-    apps_gzip: usize,
-    all_gzip: usize,
-    files: usize,
-) -> Result<(), String> {
+fn check_budgets(index_len: usize, apps_gzip: usize, files: usize) -> Result<(), String> {
     let over = |name: &str, value: usize, limit: usize| {
         (value > limit).then(|| {
             format!(
@@ -791,11 +733,6 @@ fn check_budgets(
         // page draws its first cards from the HTML before any of it arrives. The budget
         // is that number plus the headroom of a hub's worth of growth.
         over("the application slice", apps_gzip, 1600 * 1024),
-        // Fetched only when a person asks for every package, so it may weigh what the
-        // whole index weighs, but past this it is a download rather than a list, and the
-        // page should say so instead of quietly spending it. Measured: 32,359 rows,
-        // 12.2 MB of catalogue, 3.08 MB gzipped.
-        over("the whole catalogue", all_gzip, 3600 * 1024),
         // Not bytes: Pages serves twenty thousand files on the free plan, and a detail
         // page per application is the only part of the site that grows without a budget.
         (files > 19_000).then(|| {
@@ -1051,8 +988,6 @@ mod tests {
             utilities: 0,
             components: 0,
             shown: 0,
-            all_bytes: 0,
-            all_gzip: 0,
             apps_bytes: 0,
             apps_gzip: 0,
             index_bytes: 0,
@@ -1068,7 +1003,6 @@ mod tests {
                 applications_ms: 0,
             },
             sources: vec![("apk:main".to_string(), 30_000)],
-            hub_pages: BTreeMap::new(),
             warnings: Vec::new(),
         };
         let error = check_sources(&report, false).expect_err("four sources were asked for");
@@ -1103,53 +1037,5 @@ mod tests {
             error.contains("apk:community") && !error.contains("apk:main"),
             "{error}"
         );
-    }
-
-    #[test]
-    fn the_front_page_names_every_source_and_says_what_a_hub_failed_to_answer() {
-        let mut report = Report {
-            sources: vec![
-                ("apk:main".to_string(), 24_012),
-                ("flatpak:flathub".to_string(), 3_676),
-            ],
-            warnings: vec!["FlatPark: no catalogue today".to_string()],
-            ..report_with_nothing_to_say()
-        };
-        let line = report.sources_line();
-        assert!(line.contains("Alpine main 24,012"), "{line}");
-        assert!(line.contains("Flathub 3,676"), "{line}");
-        assert!(line.contains("class=warn"), "{line}");
-        report.warnings.clear();
-        assert!(!report.sources_line().contains("warn"));
-    }
-
-    fn report_with_nothing_to_say() -> Report {
-        Report {
-            built_at: 1_796_083_200,
-            total: 0,
-            applications: 0,
-            utilities: 0,
-            components: 0,
-            shown: 0,
-            all_bytes: 0,
-            all_gzip: 0,
-            apps_bytes: 0,
-            apps_gzip: 0,
-            index_bytes: 0,
-            pages: 0,
-            files: 0,
-            scan: Scan {
-                rows: 0,
-                project_ms: 0,
-                one_word_ms: 0,
-                two_words_ms: 0,
-                miss_ms: 0,
-                applications_rows: 0,
-                applications_ms: 0,
-            },
-            sources: Vec::new(),
-            hub_pages: BTreeMap::new(),
-            warnings: Vec::new(),
-        }
     }
 }

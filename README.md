@@ -1,20 +1,16 @@
 # UFLinux Software Store
 
-The UFlinux software catalogue in a browser: [store.uflinux.org](https://store.uflinux.org/).
-It shows what `uflinux-software` on the desktop shows - the same applications, in the same
-order, described in the same words - and it is built from the same Rust crates, so a
-sentence cannot differ between the two.
-
-Nothing here is a download. A row names the package and the command that installs it,
-because a browser cannot check what is already installed, and a page that offered an
-install button it could not honour would be a promise the site does not keep.
+Browse and discover UFlinux apps at [store.uflinux.org](https://store.uflinux.org/).
+The English and Czech storefronts share the same application catalogue and search
+ranking. Download opens the selected app in UFlinux Software, where installation
+uses the system’s configured preferences.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
 | `shared/` | The rows, the ranking rules and the sentences. Compiled into the generator and into the WebAssembly module, which is why the two cannot disagree. |
-| `build/` | `site-build`: reads Alpine's indexes, writes every page and both data files. |
+| `build/` | `site-build`: reads Alpine's indexes, writes every page and the application catalogue. |
 | `site/` | The browser module: the list, redrawn under a keystroke. |
 | `data/` | The front page's shelves and our own claims about which package is which application. Committed, because both are claims a diff can argue with. |
 | `assets/`, `static/` | The stylesheets, the artwork, `robots.txt` and `_headers`. |
@@ -55,17 +51,17 @@ catalogue: 32359 entries - 3885 applications, 4238 system tools, 24236 component
   apk:uflinux-apps: 47 rows
   flatpak:flathub: 3,262 rows
   flatpak:flatpark: 357 rows
-assets: applications 4105 KB (1376 KB gzipped), all packages 12443 KB (3141 KB gzipped)
-pages: 3885 application pages, 3974 files in the deploy
-index.html: 40 KB
+assets: applications 4105 KB (1376 KB gzipped)
+pages: 3885 application pages, 7938 files in the deploy
+index.html: 32 KB
 projection of 32359 rows: 320 ms
 search over 32359 rows: one word 4 ms, two words 1 ms, no match 1 ms
 the same search over the 3885 applications a page starts with: 158 us
 ```
 
 Those numbers are budgets, in `check_budgets`, and a build that exceeds one fails rather
-than warns: 60 KB of HTML, 1.6 MB of gzipped applications, 3.6 MB of gzipped catalogue,
-19,000 files. Each figure has today's measurement next to it in the source, because a
+than warns: 60 KB per home page, 1.6 MB of gzipped applications,
+and 19,000 files. Each figure has today's measurement next to it in the source, because a
 budget nobody measured is a number somebody typed. The timings are not a budget but they
 are the reason the search lives in the browser: a scan of every row costs a few
 milliseconds, so there is no index to build, no index to keep fresh, and nothing to
@@ -73,20 +69,14 @@ invalidate when the catalogue changes.
 
 ## What the site is made of
 
-- `index.html` - the shelves, then the applications: the first screen of cards printed by
-  the build, the rest one fetch away. This is the page a person lands on and it is complete
-  without JavaScript.
-- `app/<id>.html` - one page per application: upstream's own description and screenshots
-  when a hub published them, the install commands, the licence, the runtime it needs, and a
-  link to the hub's page for anyone on another system.
-- `category/<id>/` and `source/<key>/` - one page per chip, so a chip is a link that works
-  before any script runs and can be pasted to somebody.
-- `all/` - every package, fetched only when *Show all packages* is clicked.
-- `assets/apps-<hash>.bin` and `assets/all-<hash>.bin` - the catalogue in the same binary
-  format the desktop reads, named after its own bytes.
-- `assets/web_store.js` and `assets/web_store_bg.wasm` - the module, and `assets/store.js`,
-  the one line of JavaScript a person wrote that loads it: a file rather than an inline
-  script, so the policy in `_headers` can name `'self'`.
+- `index.html` opens Discover. `apps/` browses the application catalogue, including
+  through old bookmarks to `all/`.
+- `category/<id>/` contains a browsable, searchable category.
+- `app/<id>.html` contains app details, the ordered source list, and a Download
+  link that hands off to the desktop store.
+- `cs/` mirrors the storefront in Czech. The pages in both languages share
+  `assets/apps-<hash>.bin`, one content-addressed application catalogue.
+- `assets/store.js` loads the WebAssembly search module on listing pages.
 - `data/catalog.sha256` - the fingerprint the refresh workflow compares against. It covers
   the apk indexes as fetched and each hub's own content - the catalogue file decompressed,
   or the sorted list of refs - so a hub that rewords an application counts as a change and a
@@ -95,9 +85,7 @@ invalidate when the catalogue changes.
 Search is a scan of the rows in memory, with the desktop's rules: a word in a name is
 worth more than a word in a description, a prefix counts, a phrase counts for more than
 its words, every typed word has to appear somewhere, and accents are not required to find
-a name that has them. The chips are AppStream categories, which the flatpak hubs publish
-and Alpine's indexes do not; a catalogue with no categories at all falls back to the
-repositories, and a chip row prints the dozen biggest either way.
+a name that has them. The sidebar categories come from upstream AppStream metadata.
 
 ## Where the hubs' words come from
 
@@ -116,20 +104,16 @@ Pictures are hot-linked from the hubs' own CDN rather than copied, with `loading
 `referrerpolicy=no-referrer`, and a URL from any other host is dropped at build time: the
 picture is worth less than the promise that these pages talk only to us and to that CDN.
 
-## No indexing, no third party
+## Indexing and external assets
 
 `robots.txt` disallows everything, every page carries `noindex`, and `_headers` sends
 `X-Robots-Tag` so the answer does not depend on the markup arriving. The site is a daily
 copy of an index a search engine would rather read live.
 
-Every URL the build emits is relative and there is no canonical link, so one artefact
-works on a preview hostname, on `web-store.pages.dev`, and on `store.uflinux.org` without
-being rebuilt. A page asks nothing of a third party: no font, no analytics, no CDN. The
-only requests are for the site's own files and for the hubs' icons and screenshots, and
-`Content-Security-Policy` in `_headers` says so in the same words: `default-src 'self'`,
-`img-src 'self' https://dl.flathub.org`, no `font-src`, `frame-ancestors 'none'`, and a
-`form-action` that allows exactly one destination - the package browser, which is where the
-search box posts when there is no JavaScript to answer it here.
+The same build serves preview and production hostnames. The storefront hosts
+Font Awesome Free locally and includes the font’s license in `assets/`. The
+content policy allows local assets and forms, plus app artwork from
+`dl.flathub.org`.
 
 ## Deploying
 

@@ -18,6 +18,7 @@ pub use ufstore_catalog::EntryKind;
 use ufstore_core::ComponentId;
 
 pub mod index;
+pub mod locale;
 pub mod rows;
 pub mod search;
 
@@ -135,18 +136,18 @@ pub enum Tile<'a> {
 
 impl Tile<'_> {
     /// The markup for the tile, sized so nothing shifts when a picture loads.
-    ///
-    /// A remote icon is inside `<img loading=lazy>` with the letters behind it
-    /// as the background of last resort, so a dead link shows the monogram
-    /// rather than an empty square. `referrerpolicy` is spelled out rather than
-    /// left to the site-wide header, because the picture is on somebody else's
-    /// server and the hub does not need to learn which page of ours it is on.
     pub fn html(&self) -> String {
+        self.html_with_fallback("")
+    }
+
+    /// Keep a monogram available when a remote icon fails to load.
+    pub fn html_with_fallback(&self, letters: &str) -> String {
         match self {
             Self::Remote(url) => format!(
-                "<span class=\"icon\" aria-hidden=\"true\"><img src=\"{}\" loading=\"lazy\" \
+                "<span class=\"icon\" aria-hidden=\"true\" data-monogram=\"{}\"><img src=\"{}\" loading=\"lazy\" \
                  decoding=\"async\" referrerpolicy=\"no-referrer\" width=\"48\" height=\"48\" \
                  alt=\"\"></span>",
+                esc(letters),
                 esc(url)
             ),
             Self::Letters(letters) => format!(

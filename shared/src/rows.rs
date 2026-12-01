@@ -105,7 +105,11 @@ pub struct CardText<'a> {
 /// The whole card is the link, as in [`row_html`]: a card with a link inside it is
 /// markup a browser has to rescue and a screen reader announces twice.
 pub fn card_html(card: CardText<'_>) -> String {
-    let page = page_path(card.id);
+    card_html_at(card, "")
+}
+
+pub fn card_html_at(card: CardText<'_>, root: &str) -> String {
+    let page = format!("{root}{}", page_path(card.id));
     let summary = if card.summary.is_empty() {
         String::new()
     } else {

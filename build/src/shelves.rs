@@ -64,8 +64,6 @@ pub struct Pick {
 #[derive(Debug)]
 pub struct Shelf {
     pub id: String,
-    pub title: String,
-    pub subtitle: String,
     pub rows: Vec<usize>,
 }
 
@@ -91,8 +89,16 @@ pub fn load(path: &Path) -> Result<Document, String> {
                 claim.id
             ));
         }
-        if claim.title.trim().is_empty() {
-            return Err(format!("shelves.json: shelf {} has no title", claim.id));
+        if claim.title.trim().is_empty()
+            || claim
+                .subtitle
+                .as_deref()
+                .is_some_and(|subtitle| subtitle.trim().is_empty())
+        {
+            return Err(format!(
+                "shelves.json: shelf {} has an empty heading or subtitle",
+                claim.id
+            ));
         }
         let has_rule = claim.pick.is_some();
         let has_list = !claim.ids.is_empty();
@@ -181,8 +187,6 @@ pub fn resolve(document: &Document, rows: &Rows) -> Result<(Vec<Shelf>, Vec<Stri
         }
         positions.push(Shelf {
             id: claim.id.clone(),
-            title: claim.title.clone(),
-            subtitle: claim.subtitle.clone().unwrap_or_default(),
             rows: chosen,
         });
     }

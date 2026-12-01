@@ -3,13 +3,8 @@
   Referrer-Policy: same-origin
   # The same answer the markup gives, for a reader who asks before the markup.
   X-Robots-Tag: noindex, nofollow
-  # Nothing on this site comes from another origin except an application's artwork,
-  # and that is one host: Flathub's own CDN, which is where both hubs' icons and every
-  # screenshot this site shows are kept. `'unsafe-inline'` is for one `onload` attribute
-  # that switches a stylesheet from `print` to `all`; the module itself is a file.
-  # `form-action` allows the search box's no-JavaScript fallback, which posts to the
-  # package browser.
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://dl.flathub.org; connect-src 'self'; font-src 'none'; base-uri 'none'; form-action 'self' https://pkgs.uflinux.org; frame-ancestors 'none'
+  # App artwork is served by Flathub's CDN. UI icons are self-hosted.
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://dl.flathub.org; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Cache-Control: public, max-age=600, must-revalidate
 
 # The catalogue is named after its own bytes, so a browser that holds it can hold
