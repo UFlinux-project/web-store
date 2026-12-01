@@ -51,11 +51,11 @@ pub struct Hub {
     /// Where the hub's whole catalogue is, when it publishes one.
     catalogue_url: Option<&'static str>,
     /// The most bytes that file is allowed to be, compressed. Flathub's is 11 MB.
-    max_catalogue: u64,
+    pub(crate) max_catalogue: u64,
     /// The ostree summary: the list of refs. Only used by a hub with no catalogue file,
     /// because a catalogue file already says which applications there are.
-    summary_url: &'static str,
-    max_summary: u64,
+    pub(crate) summary_url: &'static str,
+    pub(crate) max_summary: u64,
     /// Where one application's own words live when there is no catalogue file. FlatPark's
     /// are a web page; Flathub has no use for this.
     document_base: Option<&'static str>,
@@ -371,7 +371,7 @@ fn fetch_pages(hub: &Hub, ids: &[String], warnings: &mut Vec<String>) -> BTreeMa
 /// `flate2` is here for the budget measurement already, so this costs the build no
 /// dependency; the decompressed file is fifty-odd megabytes, which is why the caller
 /// parses it once and throws it away.
-fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let mut decoder = flate2::read::GzDecoder::new(bytes);
     let mut plain = Vec::new();
     decoder
@@ -387,7 +387,11 @@ fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// an extension - is deliberately not returned: the store does not offer runtimes as
 /// entries and neither does the site.
 pub fn refs_in(bytes: &[u8]) -> Vec<String> {
-    const SUFFIX: &[u8] = b"/x86_64/stable";
+    refs_for_arch(bytes, "x86_64")
+}
+
+pub(crate) fn refs_for_arch(bytes: &[u8], arch: &str) -> Vec<String> {
+    let suffix = format!("/{arch}/stable");
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(offset) = find(&bytes[at..], b"app/") {
@@ -396,7 +400,12 @@ pub fn refs_in(bytes: &[u8]) -> Vec<String> {
         while end < bytes.len() && is_id_byte(bytes[end]) {
             end += 1;
         }
-        if bytes.get(end) == Some(&b'/') && bytes[end..].starts_with(SUFFIX) {
+        if bytes.get(end) == Some(&b'/')
+            && bytes[end..].starts_with(suffix.as_bytes())
+            && !bytes
+                .get(end + suffix.len())
+                .is_some_and(|byte| is_id_byte(*byte) || *byte == b'/')
+        {
             let id = String::from_utf8_lossy(&bytes[start..end]).into_owned();
             if !found.contains(&id) {
                 found.push(id);

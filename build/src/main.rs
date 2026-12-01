@@ -35,6 +35,7 @@ use ufstore_catalog::sort_entries;
 use ufstore_core::Priority;
 
 mod appstream;
+mod architectures;
 mod hubs;
 mod markup;
 mod page;
@@ -218,6 +219,8 @@ fn main() {
 fn run(args: &Arguments) -> Result<Report, String> {
     let feeds = sources::gather(args.fixture.as_deref())?;
     let hub_feeds = hubs::gather(&args.gather());
+    let architectures =
+        architectures::Availability::gather(&feeds, &hub_feeds, args.fixture.as_deref());
     let mut warnings: Vec<String> = hub_feeds
         .iter()
         .flat_map(|feed| feed.warnings.clone())
@@ -314,12 +317,15 @@ fn run(args: &Arguments) -> Result<Report, String> {
     for feed in &hub_feeds {
         bytes.push((feed.hub.key, feed.fingerprint_bytes.as_slice()));
     }
+    let architecture_fingerprint = architectures.fingerprint();
+    bytes.push(("architectures", &architecture_fingerprint));
     let pointer = sources::fingerprint(&bytes);
     let wrote = write(&mut Site {
         out: &args.out,
         apps_rows: &apps_rows,
         apps_bytes: &apps_bytes,
         apps_view: &apps_view,
+        architectures: &architectures,
         fingerprint: &pointer,
         report: &report,
         shelves: &claims,
@@ -433,6 +439,7 @@ struct Site<'a> {
     apps_rows: &'a Rows,
     apps_bytes: &'a [u8],
     apps_view: &'a CatalogView<'a>,
+    architectures: &'a architectures::Availability,
     fingerprint: &'a str,
     report: &'a Report,
     shelves: &'a [shelves::Shelf],
@@ -459,6 +466,7 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
     let rich = site.rich;
     let apps_bytes = site.apps_bytes;
     let apps_view = site.apps_view;
+    let architectures = site.architectures;
     let fingerprint = site.fingerprint;
     let claims = site.shelves;
     let assets = out.join("assets");
@@ -489,8 +497,11 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
             let sources: Vec<_> = entry
                 .offerings
                 .into_iter()
-                .map(|offer| offer.source_key)
-                .filter(|key| seen.insert(key.clone()))
+                .filter(|offer| seen.insert(offer.source_key.clone()))
+                .map(|offer| {
+                    let arches = architectures.for_offering(&offer);
+                    (offer.source_key, arches)
+                })
                 .collect();
             sources_by_app.insert(entry.id.as_str().to_string(), sources);
         }
@@ -612,7 +623,7 @@ impl Site<'_> {
     ///
     /// A missing module is an error rather than a warning: every page links
     /// `assets/web_store.js`, so a deploy without it is a site whose search box does
-    /// nothing and whose *Show more* is a dead button.
+    /// nothing and pagination cannot load more apps.
     fn copy_static(&mut self) -> Result<(), String> {
         let out = self.out;
         let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

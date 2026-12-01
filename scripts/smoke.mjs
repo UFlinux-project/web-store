@@ -20,14 +20,14 @@ const dist = resolve(import.meta.dirname, "..", "dist");
 const assets = resolve(dist, "assets");
 const pagePath = process.argv[2];
 if (!pagePath) {
-  const category = readdirSync(resolve(dist, "cs/category")).find((name) => name === "Network")
+  const category = readdirSync(resolve(dist, "cs/category")).find((name) => name === "Game")
     ?? readdirSync(resolve(dist, "cs/category"))[0];
   for (const [page, search] of [
     ["index.html", ""],
     ["apps/index.html", "?q=firefox"],
     ["cs/index.html", "?q=firefox"],
     ["cs/all/index.html", ""],
-    [`cs/category/${category}/index.html`, ""],
+    [`cs/category/${category}/index.html`, "?q=firefox"],
   ]) {
     execFileSync(process.execPath, [import.meta.filename, page, search], { stdio: "inherit" });
   }
@@ -36,13 +36,25 @@ if (!pagePath) {
   assert.match(binaries[0], /^apps-/);
   assert.ok(existsSync(resolve(assets, "fa-solid-900.woff2")));
   assert.match(readFileSync(resolve(dist, "_headers"), "utf8"), /font-src 'self'/);
+  const shelves = JSON.parse(readFileSync(resolve(import.meta.dirname, "../data/shelves.json"), "utf8"));
+  const picks = shelves.shelves.find(({ id }) => id === "hand").ids;
   for (const prefix of ["", "cs/"]) {
     const home = readFileSync(resolve(dist, prefix, "index.html"), "utf8");
+    const featured = home.match(/<section class=featured\b.*?<\/section>/s)?.[0] ?? "";
+    const expected = picks.map((id) => `app/${id.toLowerCase()}.html`)
+      .filter((path) => existsSync(resolve(dist, prefix, path)));
+    if (expected.length >= 4) {
+      const shown = [...featured.matchAll(/href="(?:\.\/)?(app\/[^"]+)"/g)].map((match) => match[1]);
+      assert.deepEqual(shown, expected);
+    }
     assert.ok(Buffer.byteLength(home) < 60 * 1024);
     const firefox = readFileSync(resolve(dist, prefix, "app/org.mozilla.firefox.html"), "utf8");
     assert.deepEqual([...firefox.matchAll(/href="appstream:\/\/([^"]+)"/g)].map((match) => match[1]), ["org.mozilla.firefox"]);
-    const ordered = [...firefox.match(/<ol class=sources>(.*?)<\/ol>/s)[1].matchAll(/<li>(.*?)<\/li>/g)]
-      .map((match) => match[1]);
+    const ordered = [...firefox.match(/<dl class=facts>.*?<dd class=source-tags>(.*?)<\/dd>/s)[1].matchAll(/<span class=source-tag><span>(.*?)<\/span><small>(.*?)<\/small>/g)]
+      .map((match) => {
+        assert.match(match[2], /^x86_64(?: · (?:aarch64|ppc64le|riscv64))*$/);
+        return match[1];
+      });
     assert.ok(ordered.length > 0 && ordered.length === new Set(ordered).size);
     const priority = [prefix ? "Aplikace UFlinux" : "UFlinux apps",
       prefix ? "Systém UFlinux" : "UFlinux system", "Alpine main", "Alpine community", "Flathub", "FlatPark"];
@@ -56,7 +68,15 @@ const manifest = JSON.parse(html.match(/<script type=application\/json id=store-
 const pathname = "/" + pagePath.replace(/index\.html$/, "");
 const initialQuery = process.argv[3] ?? "";
 assert.ok(existsSync(resolve(dist, dirname(pagePath), manifest.apps)));
-assert.doesNotMatch(html, /show-all|class="badge"|<ol class=sources>/);
+assert.doesNotMatch(html, /show-all|class="badge"|<dd class=source-tags>/);
+const headers = readFileSync(resolve(dist, "_headers"), "utf8");
+for (const path of ["htmx.min.js", "ext/hx-preload.min.js"]) {
+  const url = `https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.1/${path}`;
+  assert.ok(headers.includes(url));
+  assert.ok(html.includes(`src="${url}" integrity="sha384-`));
+}
+assert.match(html, /hx-trigger=none hx-preload=mouseover/);
+assert.doesNotMatch(html, /<button id=more/);
 
 class Window {}
 class Element {}
@@ -133,10 +153,12 @@ class Input extends dom(HTMLInputElement) {
 }
 
 const byId = new Map(
-  ["store-data", "query", "search", "status", "results", "more", "retry", "shelves", "catalogue"]
+  ["store-data", "query", "search", "status", "results", "results-heading", "load-sentinel", "retry", "shelves", "catalogue"]
     .map((id) => [id, id === "query" ? new Input(id) : new Node(id)]),
 );
 const node = (id) => byId.get(id);
+const browseTitle = html.match(/data-browse-title="([^"]+)"/)[1];
+node("results-heading").setAttribute("data-browse-title", browseTitle);
 node("store-data").textContent = JSON.stringify(manifest);
 node("results").innerHTML = html.match(/<ul id=results class=cards>(.*?)<\/ul>/s)[1];
 if (/<section id=shelves hidden>/.test(html)) node("shelves").setAttribute("hidden", "");
@@ -200,11 +222,12 @@ const query = node("query");
 const cards = () => (results.innerHTML.match(/<li /g) ?? []).length;
 if (initialQuery) {
   assert.equal(query.value, "firefox");
+  assert.equal(node("results-heading").textContent, manifest.locale === "cs" ? "Výsledky hledání" : "Search results");
   assert.match(results.innerHTML, /firefox/i);
   assert.ok(languageLinks.every((link) => link.getAttribute("href").endsWith("?q=firefox")));
-} else if (!node("more").classList.contains("hidden")) {
+} else if (!node("load-sentinel").classList.contains("hidden")) {
   const first = cards();
-  node("more").dispatch("click");
+  node("load-sentinel").dispatch("store:load-next");
   assert.ok(cards() > first);
 }
 query.value = "libc-utils";
@@ -221,6 +244,8 @@ query.dispatch("input");
 await settle();
 assert.ok(cards() > 0);
 assert.equal(window.current, pathname);
+assert.equal(node("results-heading").textContent, browseTitle);
+if (pathname === "/cs/category/Game/") assert.doesNotMatch(results.innerHTML, /org\.mozilla\.firefox\.html/);
 if (pathname === "/" || pathname === "/cs/") {
   assert.ok(!node("shelves").classList.contains("hidden"));
   assert.ok(node("catalogue").classList.contains("hidden"));

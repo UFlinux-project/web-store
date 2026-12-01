@@ -1,5 +1,7 @@
 //! Static storefront documents and the shared site shell.
 
+use std::sync::LazyLock;
+
 use shared::index::Row;
 use shared::locale::Locale;
 use shared::rows::{Filter, page_path};
@@ -7,6 +9,18 @@ use shared::{Tile, esc};
 
 use crate::hubs::Rich;
 use crate::shelves::Shelf;
+
+// Update asset URLs when the shell changes so cached CSS and JS match new pages.
+static SHELL_VERSION: LazyLock<String> = LazyLock::new(|| {
+    crate::short_hash(
+        &[
+            include_bytes!("../../assets/site.css").as_slice(),
+            include_bytes!("../../assets/store.js").as_slice(),
+            include_bytes!("../../site/src/lib.rs").as_slice(),
+        ]
+        .concat(),
+    )
+});
 
 pub struct Page<'a> {
     pub locale: Locale,
@@ -51,11 +65,12 @@ impl Page<'_> {
         }
     }
 
-    fn document(&self, title: &str, body: &str, state: Option<&str>, search_scope: &str) -> String {
+    fn document(&self, title: &str, body: &str, state: Option<&str>) -> String {
         let tr = |en, cs| self.locale.text(en, cs);
         let prefix = self.locale.prefix();
         let home = self.home();
         let assets = self.asset_root();
+        let shell_version = SHELL_VERSION.as_str();
         let language_link = |locale: Locale, name: &str| {
             let current = if locale == self.locale {
                 " aria-current=page"
@@ -72,7 +87,7 @@ impl Page<'_> {
         let nav_link = |target: &str, label: &str, icon_name, active| {
             let current = if active { " aria-current=page" } else { "" };
             format!(
-                r#"<a href="{home}{target}"{current}>{} {label}</a>"#,
+                r#"<a href="{home}{target}" hx-get="{home}{target}" hx-trigger=none hx-preload=mouseover{current}>{} {label}</a>"#,
                 icon(icon_name)
             )
         };
@@ -148,15 +163,15 @@ impl Page<'_> {
         } else {
             format!(" action=\"{home}{search_action}\"")
         };
-        let search_placeholder = if search_scope.is_empty() {
-            tr("Search apps", "Hledat aplikace").to_string()
-        } else {
-            format!("{} {search_scope}", tr("Search in", "Hledat v kategorii"))
-        };
         let script = if self.route == "404.html" {
             String::new()
         } else {
-            format!("<script type=module src=\"{assets}assets/store.js\"></script>")
+            format!(
+                r#"<meta name=htmx-config content='{{"allowEval":false,"includeIndicatorCSS":false}}'>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.1/htmx.min.js" integrity="sha384-Qp9rdC8H7EqOoX+nR0P3RPG2Noji+qdwJlGpfzwQJsfOpp3sGwIdSP9xO3+UlEhn" crossorigin=anonymous></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.1/ext/hx-preload.min.js" integrity="sha384-7gaXKgQyxJfh9ekNnYPYQ27fsBHx1Qgya7sMCEFLlsW57R8l6rEnCWO8ucRcmYrP" crossorigin=anonymous></script>
+<script type=module src="{assets}assets/store.js?v={shell_version}"></script>"#
+            )
         };
         format!(
             r##"<!doctype html>
@@ -168,11 +183,12 @@ impl Page<'_> {
 <title>{title} · UFlinux</title>
 <link rel=icon href="{assets}assets/favicon.svg" type="image/svg+xml">
 <style>{critical}</style>
-<link rel=stylesheet href="{assets}assets/site.css">
+<link rel=stylesheet href="{assets}assets/site.css?v={shell_version}">
 {state_html}{script}
 </head>
 <body>
 <a class=skip href="#main">{skip}</a>
+<div class=site-chrome>
 <header class=site-header>
   <a class=brand href="https://uflinux.org/{prefix}"><img src="{assets}assets/logo.svg" width=35 height=35 alt=""><span translate=no>UFlinux.</span></a>
   <nav aria-label="{main_nav}">
@@ -184,6 +200,7 @@ impl Page<'_> {
   </nav>
   <details class=language><summary aria-label="{select_lang}">{language_icon} {language_name} {chevron}</summary><div>{languages}</div></details>
 </header>
+</div>
 <div class=store-layout>
   <aside class=sidebar>
     <form id=search class=search role=search method=get{search_action}>
@@ -225,7 +242,7 @@ impl Page<'_> {
                 Locale::Cs =>
                     language_link(Locale::Cs, "Čeština") + &language_link(Locale::En, "English"),
             },
-            search_label = esc(&search_placeholder),
+            search_label = tr("Search apps", "Hledat aplikace"),
             search_submit = tr("Search", "Hledat"),
             search_icon = icon("search"),
             store_nav = tr("Store navigation", "Navigace obchodu"),
@@ -267,11 +284,11 @@ impl Page<'_> {
 </section>
 <section id=catalogue class="catalogue{catalogue_hidden}" aria-labelledby=results-heading>
   <header class=page-heading>
-    <h{level} id=results-heading>{list_title}</h{level}>
+    <h{level} id=results-heading data-browse-title="{list_title}">{list_title}</h{level}>
     <p id=status class=status role=status>{status}</p>
   </header>
   <ul id=results class=cards>{cards}</ul>
-  <button id=more class="secondary hidden" type=button>{more}</button>
+  <div id=load-sentinel class=hidden aria-hidden=true></div>
   <button id=retry class="secondary hidden" type=button>{retry}</button>
 </section>
 <p id=search-unavailable class=note role=status hidden>{no_script}</p>
@@ -284,13 +301,12 @@ impl Page<'_> {
                 "Najděte další aplikaci pro UFlinux."
             ),
             level = if discover { 2 } else { 1 },
-            list_title = if discover {
+            list_title = esc(if discover {
                 tr("Search results", "Výsledky hledání")
             } else {
                 &title
-            },
+            }),
             status = self.locale.status(rows.len(), total, ""),
-            more = tr("Show more", "Zobrazit další"),
             retry = tr("Try again", "Zkusit znovu"),
             no_script = tr(
                 "Enable JavaScript to search and load more apps.",
@@ -305,7 +321,6 @@ impl Page<'_> {
             },
             &body,
             Some(state),
-            category.as_deref().unwrap_or(""),
         )
     }
 
@@ -334,8 +349,8 @@ impl Page<'_> {
                     esc(url)
                 )
             );
-            features.push_str(&format!(r#"<a class="feature feature-{index}" href="{}"><span class=feature-art>{artwork}</span><span class=feature-copy><strong>{}</strong><span>{}</span></span></a>"#,
-                page_path(&row.id), esc(&row.name), esc(&row.summary)));
+            features.push_str(&format!(r#"<a class="feature feature-{index}" href="{path}" hx-get="{path}" hx-trigger=none hx-preload=mouseover><span class=feature-art>{artwork}</span><span class=feature-copy><strong>{}</strong><span>{}</span></span></a>"#,
+                esc(&row.name), esc(&row.summary), path = page_path(&row.id)));
         }
         let remaining = picks
             .map(|row| row.card_html_at("./"))
@@ -350,13 +365,18 @@ impl Page<'_> {
 
     fn browse_link(&self) -> String {
         format!(
-            r#"<a class="secondary browse-link" href="apps/">{}</a>"#,
+            r#"<a class="secondary browse-link" href="apps/" hx-get="apps/" hx-trigger=none hx-preload=mouseover>{}</a>"#,
             self.locale
                 .text("Browse all apps", "Procházet všechny aplikace")
         )
     }
 
-    pub fn application(&self, row: &Row, rich: Option<&Rich>, sources: &[String]) -> String {
+    pub fn application(
+        &self,
+        row: &Row,
+        rich: Option<&Rich>,
+        sources: &[(String, Vec<&'static str>)],
+    ) -> String {
         let tr = |en, cs| self.locale.text(en, cs);
         let name = esc(&row.name);
         let mut facts = String::new();
@@ -385,6 +405,22 @@ impl Page<'_> {
                 ));
             }
         }
+        if !sources.is_empty() {
+            let tags = sources
+                .iter()
+                .map(|(key, arches)| {
+                    format!(
+                        "<span class=source-tag><span>{}</span><small>{}</small></span>",
+                        esc(&self.locale.source(key)),
+                        arches.join(" · ")
+                    )
+                })
+                .collect::<String>();
+            facts.push_str(&format!(
+                "<div><dt>{}</dt><dd class=source-tags>{tags}</dd></div>",
+                tr("Sources", "Zdroje")
+            ));
+        }
         let facts = if facts.is_empty() {
             String::new()
         } else {
@@ -402,13 +438,9 @@ impl Page<'_> {
                 esc(url), heading, index + 1)).collect::<String>();
             format!("<section class=screenshots><h2>{heading}</h2><div class=shots tabindex=0 role=region aria-label=\"{heading}\">{images}</div></section>")
         });
-        let source_list = sources
-            .iter()
-            .map(|key| format!("<li>{}</li>", esc(&self.locale.source(key))))
-            .collect::<String>();
         let body = format!(
             r#"
-<a class=back href="../apps/">{back_icon} {back}</a>
+<a class=back href="../apps/" hx-get="../apps/" hx-trigger=none hx-preload=mouseover>{back_icon} {back}</a>
 <article class=app-detail>
   <header class=app-heading>
     {tile}<div><h1>{name}</h1><p>{summary}</p></div>
@@ -418,8 +450,6 @@ impl Page<'_> {
   <section class=about>
     <h2>{about}</h2>
     <div class=description>{description}</div>
-    <h3>{sources_heading}</h3>
-    <ol class=sources>{source_list}</ol>
     {facts}
   </section>
 </article>"#,
@@ -429,17 +459,16 @@ impl Page<'_> {
             summary = esc(&row.summary),
             id = shared::rows::attr(&row.id),
             download_icon = icon("download"),
-            download = tr("Download", "Stáhnout"),
+            download = tr("Install", "Nainstalovat"),
             about = tr("About this app", "O aplikaci"),
-            sources_heading = tr("Sources", "Zdroje")
         );
-        self.document(&row.name, &body, None, "")
+        self.document(&row.name, &body, None)
     }
 
     pub fn not_found(&self) -> String {
         let title = self.locale.text("Page not found", "Stránka nenalezena");
         let link = self.locale.text("Return to Discover", "Zpět na úvod");
-        self.document(title, &format!("<header class=page-heading><h1>{title}</h1><a class=secondary href=\"{}\">{link}</a></header>", self.home()), None, "")
+        self.document(title, &format!("<header class=page-heading><h1>{title}</h1><a class=secondary href=\"{}\">{link}</a></header>", self.home()), None)
     }
 }
 

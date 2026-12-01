@@ -32,12 +32,23 @@
       "title": "Worth a look",
       "subtitle": "Chosen by hand, from everything the store can offer",
       "ids": [
-        "org.mozilla.firefox",
-        "org.gimp.GIMP",
+        "com.google.Chrome",
+        "com.discordapp.Discord",
+        "com.valvesoftware.Steam",
+        "com.spotify.Client",
         "org.videolan.VLC",
-        "org.audacityteam.Audacity",
-        "app.devsuite.Ptyxis",
-        "org.gnome.TextEditor"
+        "com.visualstudio.code",
+        "ai.storyteller.PhotoCraft",
+        "org.blender.Blender",
+        "com.epicgames.Launcher",
+        "com.blackmagic.Resolve",
+        "com.openai.ChatGPT",
+        "io.github.bherbruck.SolidCraft",
+        "ai.storyteller.PDFCraft",
+        "org.telegram",
+        "com.obsproject.Studio",
+        "com.mojang.Minecraft",
+        "org.mozilla.Thunderbird"
       ]
     }
   ]

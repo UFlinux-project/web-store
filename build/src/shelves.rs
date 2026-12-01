@@ -22,8 +22,7 @@ use std::path::Path;
 use serde::Deserialize;
 use shared::index::Rows;
 
-/// The most cards a shelf prints. A shelf that needs a tenth card is a list, and a list
-/// should say so and link to one.
+/// Maximum number of automatic picks. Explicit collections keep every selected app.
 pub const MAX_CARDS: usize = 8;
 
 /// The fewest cards a shelf may print before it is dropped rather than drawn thin. The
@@ -174,7 +173,7 @@ pub fn resolve(document: &Document, rows: &Rows) -> Result<(Vec<Shelf>, Vec<Stri
                     claim.id
                 ));
             }
-            chosen.into_iter().take(MAX_CARDS).collect()
+            chosen
         };
         if chosen.len() < MIN_CARDS {
             notes.push(format!(

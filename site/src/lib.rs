@@ -124,10 +124,11 @@ pub fn start() {
             });
         });
     }
-    for (id, handler) in [("more", App::more as fn(&mut App)), ("retry", App::fetch)] {
-        if let Some(button) = document.get_element_by_id(id) {
-            listen(&button, "click", move |_| with_app(handler));
-        }
+    if let Some(sentinel) = document.get_element_by_id("load-sentinel") {
+        listen(&sentinel, "store:load-next", |_| with_app(App::load_next));
+    }
+    if let Some(retry) = document.get_element_by_id("retry") {
+        listen(&retry, "click", |_| with_app(App::fetch));
     }
     with_app(|app| {
         app.update_view();
@@ -183,6 +184,17 @@ impl App {
             self.show("catalogue", search);
         }
 
+        if let Some(heading) = self.document.get_element_by_id("results-heading")
+            && let Some(title) = heading.get_attribute("data-browse-title")
+        {
+            let text = if self.query.is_empty() {
+                &title
+            } else {
+                self.locale.text("Search results", "Výsledky hledání")
+            };
+            heading.set_text_content(Some(text));
+        }
+
         let Ok(params) = UrlSearchParams::new() else {
             return;
         };
@@ -222,12 +234,16 @@ impl App {
     fn apply(&mut self) {
         self.update_view();
         let Some(rows) = &self.rows else { return };
+        let filter = if self.query.is_empty() {
+            self.override_filter
+                .as_deref()
+                .or(self.manifest.filter.as_deref())
+        } else {
+            None
+        };
         let query = search::Query {
             text: &self.query,
-            filter: self
-                .override_filter
-                .as_deref()
-                .or(self.manifest.filter.as_deref()),
+            filter,
             applications_only: true,
         };
         self.matched = if query.is_empty() {
@@ -254,7 +270,7 @@ impl App {
     }
 
     fn update_count(&self) {
-        self.show("more", self.drawn < self.matched.len());
+        self.show("load-sentinel", self.drawn < self.matched.len());
         self.set_status(
             &self
                 .locale
@@ -262,7 +278,7 @@ impl App {
         );
     }
 
-    fn more(&mut self) {
+    fn load_next(&mut self) {
         let Some(rows) = &self.rows else { return };
         let end = (self.drawn + self.manifest.shown.max(1)).min(self.matched.len());
         if let Some(list) = self.document.get_element_by_id("results") {

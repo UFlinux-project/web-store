@@ -2,7 +2,7 @@
 
 Browse and discover UFlinux apps at [store.uflinux.org](https://store.uflinux.org/).
 The English and Czech storefronts share the same application catalogue and search
-ranking. Download opens the selected app in UFlinux Software, where installation
+ranking. Install opens the selected app in UFlinux Software, where installation
 uses the system’s configured preferences.
 
 ## Layout
@@ -71,12 +71,13 @@ invalidate when the catalogue changes.
 
 - `index.html` opens Discover. `apps/` browses the application catalogue, including
   through old bookmarks to `all/`.
-- `category/<id>/` contains a browsable, searchable category.
-- `app/<id>.html` contains app details, the ordered source list, and a Download
+- `category/<id>/` opens the category’s app list. Search from this page covers the full app catalogue.
+- `app/<id>.html` contains app details, the ordered source list with confirmed architectures, and an Install
   link that hands off to the desktop store.
 - `cs/` mirrors the storefront in Czech. The pages in both languages share
   `assets/apps-<hash>.bin`, one content-addressed application catalogue.
-- `assets/store.js` loads the WebAssembly search module on listing pages.
+- `assets/store.js` loads the WebAssembly search module on listing pages. The htmx 4.0.1
+  preload extension loads from cdnjs and fetches internal pages on mouseover.
 - `data/catalog.sha256` - the fingerprint the refresh workflow compares against. It covers
   the apk indexes as fetched and each hub's own content - the catalogue file decompressed,
   or the sorted list of refs - so a hub that rewords an application counts as a change and a
@@ -112,8 +113,8 @@ copy of an index a search engine would rather read live.
 
 The same build serves preview and production hostnames. The storefront hosts
 Font Awesome Free locally and includes the font’s license in `assets/`. The
-content policy allows local assets and forms, plus app artwork from
-`dl.flathub.org`.
+content policy allows local assets and forms, the pinned htmx scripts from cdnjs,
+and app artwork from `dl.flathub.org`.
 
 ## Deploying
 

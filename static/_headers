@@ -4,7 +4,7 @@
   # The same answer the markup gives, for a reader who asks before the markup.
   X-Robots-Tag: noindex, nofollow
   # App artwork is served by Flathub's CDN. UI icons are self-hosted.
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://dl.flathub.org; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.1/htmx.min.js https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.1/ext/hx-preload.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' https://dl.flathub.org; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Cache-Control: public, max-age=600, must-revalidate
 
 # The catalogue is named after its own bytes, so a browser that holds it can hold
