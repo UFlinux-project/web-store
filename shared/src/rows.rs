@@ -152,13 +152,7 @@ pub fn provenance(row: &Row) -> Option<String> {
     (!row.origin.is_empty()).then(|| row.origin.clone())
 }
 
-/// The file an entry's page is written to, relative to the site root.
-///
-/// Component ids are already lowercase and dotted or hyphenated, so the only
-/// characters that need replacing are the ones a path cannot carry. Nothing else
-/// is mangled: Flathub's `org.gimp.GIMP` is filed under `org.gimp.gimp` and so becomes
-/// `org.gimp.gimp.html`, which a person
-/// reading a URL can recognise.
+/// The public URL path for an app detail page, relative to the locale root.
 pub fn page_path(id: &str) -> String {
     let safe: String = id
         .chars()
@@ -170,7 +164,7 @@ pub fn page_path(id: &str) -> String {
             }
         })
         .collect();
-    format!("app/{safe}.html")
+    format!("app/{safe}")
 }
 
 /// One chip: what it filters, what it says, how many it holds, and where its
@@ -455,7 +449,7 @@ mod tests {
     #[test]
     fn a_row_says_version_size_and_source() {
         let html = row_html(text("org.gimp.GIMP", "GIMP", "Image editor", "<i/>"));
-        assert!(html.contains("href=\"app/org.gimp.GIMP.html\""));
+        assert!(html.contains("href=\"app/org.gimp.GIMP\""));
         assert!(
             html.contains("Image editor · version 1.2.3 · 3.5 MiB to download · Alpine"),
             "{html}"
@@ -477,8 +471,8 @@ mod tests {
 
     #[test]
     fn an_id_with_path_characters_stays_in_one_file() {
-        assert_eq!(page_path("org.gimp.GIMP"), "app/org.gimp.GIMP.html");
-        assert_eq!(page_path("a/b?c"), "app/a-b-c.html");
+        assert_eq!(page_path("org.gimp.GIMP"), "app/org.gimp.GIMP");
+        assert_eq!(page_path("a/b?c"), "app/a-b-c");
     }
 
     #[test]
@@ -624,7 +618,7 @@ mod tests {
             tile: "<i/>",
             badge: Some("Two ways to install"),
         });
-        assert!(html.contains("href=\"app/org.gimp.GIMP.html\""), "{html}");
+        assert!(html.contains("href=\"app/org.gimp.GIMP\""), "{html}");
         assert!(html.contains("class=\"card-name\">GIMP</span>"));
         assert!(html.contains("class=\"card-summary\">Image editor</span>"));
         assert!(html.contains("class=\"badge\">Two ways to install</span>"));

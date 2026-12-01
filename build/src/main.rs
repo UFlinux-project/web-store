@@ -560,12 +560,12 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
             };
             let sources = &sources_by_app[&row.id];
             let html = page.application(row, rich.get(&row.id), sources);
-            site.document(&folder.join(&route), &html)?;
+            site.document(&folder.join(format!("{route}.html")), &html)?;
         }
         let page = page::Page {
             locale,
             depth: 0,
-            route: "404.html",
+            route: "404",
             filters: &filters,
         };
         site.document(&folder.join("404.html"), &page.not_found())?;

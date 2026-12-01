@@ -50,7 +50,7 @@ impl Page<'_> {
     }
 
     fn home(&self) -> String {
-        if self.route == "404.html" {
+        if self.route == "404" {
             format!("/{}", self.locale.prefix())
         } else {
             self.locale_root().into()
@@ -58,7 +58,7 @@ impl Page<'_> {
     }
 
     fn asset_root(&self) -> &str {
-        if self.route == "404.html" {
+        if self.route == "404" {
             "/"
         } else {
             self.site_root()
@@ -163,7 +163,7 @@ impl Page<'_> {
         } else {
             format!(" action=\"{home}{search_action}\"")
         };
-        let script = if self.route == "404.html" {
+        let script = if self.route == "404" {
             String::new()
         } else {
             format!(

@@ -72,8 +72,8 @@ invalidate when the catalogue changes.
 - `index.html` opens Discover. `apps/` browses the application catalogue, including
   through old bookmarks to `all/`.
 - `category/<id>/` opens the category’s app list. Search from this page covers the full app catalogue.
-- `app/<id>.html` contains app details, the ordered source list with confirmed architectures, and an Install
-  link that hands off to the desktop store.
+- `app/<id>` shows app details, sources with confirmed architectures, and an Install link
+  that opens the desktop store.
 - `cs/` mirrors the storefront in Czech. The pages in both languages share
   `assets/apps-<hash>.bin`, one content-addressed application catalogue.
 - The store shares its navbar with the website, docs, and package browser. Discover

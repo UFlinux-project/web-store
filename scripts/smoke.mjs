@@ -53,8 +53,8 @@ if (!pagePath) {
     const discover = home.match(/<section id=shelves>.*?<\/section>/s)?.[0] ?? "";
     assert.ok(discover.includes(`class=site-switch href="https://pkgs.uflinux.org/${prefix}"`));
     const featured = home.match(/<section class=featured\b.*?<\/section>/s)?.[0] ?? "";
-    const expected = picks.map((id) => `app/${id.toLowerCase()}.html`)
-      .filter((path) => existsSync(resolve(dist, prefix, path)));
+    const expected = picks.map((id) => `app/${id.toLowerCase()}`)
+      .filter((path) => existsSync(resolve(dist, prefix, `${path}.html`)));
     if (expected.length >= 4) {
       const shown = [...featured.matchAll(/href="(?:\.\/)?(app\/[^"]+)"/g)].map((match) => match[1]);
       assert.deepEqual(shown, expected);
@@ -62,6 +62,12 @@ if (!pagePath) {
     assert.ok(Buffer.byteLength(home) < 60 * 1024);
     const firefox = readFileSync(resolve(dist, prefix, "app/org.mozilla.firefox.html"), "utf8");
     assert.doesNotMatch(firefox, /class=site-switch/);
+    for (const html of [home, firefox]) {
+      assert.doesNotMatch(html, /(?:href|hx-get)="[^"]*\.html"/);
+    }
+    const detailRoute = `app/org.mozilla.firefox`;
+    assert.ok(firefox.includes(`href="${prefix ? "../.." : ".."}/${detailRoute}" lang="en"`));
+    assert.ok(firefox.includes(`href="${prefix ? "../.." : ".."}/cs/${detailRoute}" lang="cs"`));
     assert.deepEqual([...firefox.matchAll(/href="appstream:\/\/([^"]+)"/g)].map((match) => match[1]), ["org.mozilla.firefox"]);
     const ordered = [...firefox.match(/<dl class=facts>.*?<dd class=source-tags>(.*?)<\/dd>/s)[1].matchAll(/<span class=source-tag><span>(.*?)<\/span><small>(.*?)<\/small>/g)]
       .map((match) => {
@@ -233,7 +239,8 @@ assert.ok(fetched.every((name) => /^apps-.*\.bin$/.test(name)));
 assert.equal(window.current, pathname + initialQuery);
 const results = node("results");
 for (const match of results.innerHTML.matchAll(/href="([^"]+)"/g)) {
-  assert.ok(existsSync(resolve(dist, dirname(pagePath), match[1])), match[1]);
+  assert.doesNotMatch(match[1], /\.html$/);
+  assert.ok(existsSync(resolve(dist, dirname(pagePath), `${match[1]}.html`)), match[1]);
 }
 const query = node("query");
 const cards = () => (results.innerHTML.match(/<li /g) ?? []).length;
@@ -254,7 +261,7 @@ if (initialQuery === "?q=anicraft") {
 query.value = "libc-utils";
 query.dispatch("input");
 await settle();
-assert.doesNotMatch(results.innerHTML, /href="[^"]*\/libc-utils\.html"/);
+assert.doesNotMatch(results.innerHTML, /href="[^"]*\/libc-utils"/);
 query.value = "zzzzzz-not-an-app";
 query.dispatch("input");
 await settle();
@@ -266,7 +273,7 @@ await settle();
 assert.ok(cards() > 0);
 assert.equal(window.current, pathname);
 assert.equal(node("results-heading").textContent, browseTitle);
-if (pathname === "/cs/category/Game/") assert.doesNotMatch(results.innerHTML, /org\.mozilla\.firefox\.html/);
+if (pathname === "/cs/category/Game/") assert.doesNotMatch(results.innerHTML, /org\.mozilla\.firefox/);
 if (pathname === "/" || pathname === "/cs/") {
   assert.ok(!node("shelves").classList.contains("hidden"));
   assert.ok(node("catalogue").classList.contains("hidden"));
