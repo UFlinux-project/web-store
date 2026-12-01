@@ -6,8 +6,9 @@ name: site
 # Cloudflare's own builder makes the published artefact, from this repository, on the
 # same commit - the same way `packages` works. So this workflow does not upload a site;
 # it checks the code that would make one, and on the daily schedule it decides whether a
-# rebuild is worth asking for. Pages' builder has no Rust, so a build here is also how a
-# broken `Cargo.toml` is caught before it takes down the deployment.
+# rebuild is worth asking for. Pages' image ships no Rust, and `scripts/rust.sh` installs
+# one, so a build here is also how a broken `Cargo.toml` is caught before it takes down the
+# deployment - the same script, run by two machines.
 
 on:
   push:
@@ -109,4 +110,4 @@ jobs:
           HOOK: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_HOOK }}
         run: |
           answer=$(curl -fsS --max-time 60 -X POST "$HOOK")
-          echo "Alpine's indexes changed: requested a build of main (\`${{ steps.compare.outputs.built }}\`, was \`${{ steps.compare.outputs.live }}\`). $answer" >> "$GITHUB_STEP_SUMMARY"
+          echo "The catalogue changed: requested a build of main (\`${{ steps.compare.outputs.built }}\`, was \`${{ steps.compare.outputs.live }}\`). $answer" >> "$GITHUB_STEP_SUMMARY"
