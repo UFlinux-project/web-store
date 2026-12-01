@@ -57,9 +57,10 @@ catalogue: 32359 entries - 3885 applications, 4238 system tools, 24236 component
   flatpak:flatpark: 357 rows
 assets: applications 4105 KB (1376 KB gzipped), all packages 12443 KB (3141 KB gzipped)
 pages: 3885 application pages, 3974 files in the deploy
-index.html: 48 KB
-search over 32359 rows: one word 6 ms, two words 2 ms, no match 1 ms
-the same search over the 3885 applications a page starts with: 225 us
+index.html: 40 KB
+projection of 32359 rows: 320 ms
+search over 32359 rows: one word 4 ms, two words 1 ms, no match 1 ms
+the same search over the 3885 applications a page starts with: 158 us
 ```
 
 Those numbers are budgets, in `check_budgets`, and a build that exceeds one fails rather
@@ -86,7 +87,10 @@ invalidate when the catalogue changes.
 - `assets/web_store.js` and `assets/web_store_bg.wasm` - the module, and `assets/store.js`,
   the one line of JavaScript a person wrote that loads it: a file rather than an inline
   script, so the policy in `_headers` can name `'self'`.
-- `data/catalog.sha256` - the fingerprint the refresh workflow compares against.
+- `data/catalog.sha256` - the fingerprint the refresh workflow compares against. It covers
+  the apk indexes as fetched and each hub's own content - the catalogue file decompressed,
+  or the sorted list of refs - so a hub that rewords an application counts as a change and a
+  hub that merely re-compresses a file does not.
 
 Search is a scan of the rows in memory, with the desktop's rules: a word in a name is
 worth more than a word in a description, a prefix counts, a phrase counts for more than

@@ -126,6 +126,10 @@ impl Report {
         );
         println!("index.html: {} KB", self.index_bytes / 1024);
         println!(
+            "projection of {} rows: {} ms",
+            self.scan.rows, self.scan.project_ms
+        );
+        println!(
             "search over {} rows: one word {} ms, two words {} ms, no match {} ms",
             self.scan.rows, self.scan.one_word_ms, self.scan.two_words_ms, self.scan.miss_ms
         );
@@ -143,6 +147,11 @@ impl Report {
 /// built it.
 pub struct Scan {
     pub rows: usize,
+    /// Milliseconds to turn the catalogue's bytes into the rows a search reads: the price
+    /// a browser pays before its first keystroke, and a hundred times what a search costs.
+    /// The number is the reason the next step of this site is a server rather than a
+    /// bigger file, so the build prints it instead of leaving it to a bench nobody runs.
+    pub project_ms: u128,
     pub one_word_ms: u128,
     pub two_words_ms: u128,
     pub miss_ms: u128,
@@ -307,9 +316,12 @@ fn run(args: &Arguments) -> Result<Report, String> {
     // is not a catalogue, and a browser is the worst place to find that out.
     let all_view = CatalogView::open(&all_bytes).map_err(|error| format!("all: {error}"))?;
     let apps_view = CatalogView::open(&apps_bytes).map_err(|error| format!("apps: {error}"))?;
+    let started_project = Instant::now();
     let all_rows = Rows::from_view(&all_view);
     let apps_rows = Rows::from_view(&apps_view);
-    let scan = measure(&all_rows, &apps_rows);
+    let projected = started_project.elapsed();
+    let mut scan = measure(&all_rows, &apps_rows);
+    scan.project_ms = projected.as_millis();
     let stats = all_view.stats();
 
     let mut report = Report {
@@ -337,21 +349,18 @@ fn run(args: &Arguments) -> Result<Report, String> {
     // The pointer the daily workflow compares. A hub contributes the bytes its rows were
     // built from rather than the file they came in: an ostree summary carries a commit
     // timestamp per ref and a gzip header carries one per download, so either would move
-    // every day and say nothing had changed. What is hashed is the catalogue's own
-    // content - the appstream file decompressed, or the list of ids.
-    let mut bytes: Vec<(String, Vec<u8>)> = feeds
+    // every day and say nothing had changed. What is hashed is the hub's own content - the
+    // catalogue file decompressed, or the sorted list of refs - which is also what decides
+    // what a detail page says. A Flathub that rewords an application's description has
+    // changed this site, and a fingerprint over ids alone would not notice.
+    let mut bytes: Vec<(&str, &[u8])> = feeds
         .iter()
-        .map(|feed| (feed.source.key.clone(), feed.bytes.clone()))
+        .map(|feed| (feed.source.key.as_str(), feed.bytes.as_slice()))
         .collect();
     for feed in &hub_feeds {
-        bytes.push((feed.hub.key.to_string(), feed.ids.join("\n").into_bytes()));
+        bytes.push((feed.hub.key, feed.fingerprint_bytes.as_slice()));
     }
-    let pointer = sources::fingerprint(
-        &bytes
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_slice()))
-            .collect::<Vec<_>>(),
-    );
+    let pointer = sources::fingerprint(&bytes);
     let wrote = write(&mut Site {
         out: &args.out,
         all_rows: &all_rows,
@@ -450,6 +459,9 @@ fn measure(rows: &Rows, applications: &Rows) -> Scan {
     let applications_ms = timed(applications, "editor", true).as_micros() / 3;
     Scan {
         rows: rows.items.len(),
+        // Filled in by the caller, which is the only place that knows what the projection
+        // cost: `measure` is handed rows that already exist.
+        project_ms: 0,
         one_word_ms,
         two_words_ms,
         miss_ms,
@@ -1048,6 +1060,7 @@ mod tests {
             files: 0,
             scan: Scan {
                 rows: 0,
+                project_ms: 0,
                 one_word_ms: 0,
                 two_words_ms: 0,
                 miss_ms: 0,
@@ -1127,6 +1140,7 @@ mod tests {
             files: 0,
             scan: Scan {
                 rows: 0,
+                project_ms: 0,
                 one_word_ms: 0,
                 two_words_ms: 0,
                 miss_ms: 0,
