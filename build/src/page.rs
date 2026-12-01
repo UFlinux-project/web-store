@@ -327,6 +327,37 @@ pub fn shelves_html(shelves: &[crate::shelves::Shelf], rows: &[Row]) -> String {
     out
 }
 
+/// The description block, and the sentence that stands in when there is none.
+///
+/// Upstream's markup goes into a box of its own. It is somebody else's HTML - a
+/// `<p>`, a `<ul>`, sometimes a `<pre>` - and the page should be able to give it a measure
+/// and a line-height without its styles reaching into the rest of the document, which is
+/// what `.description` in the deferred stylesheet is for.
+///
+/// When a source published a one-liner and nothing longer the page says so instead of
+/// leaving a hole, and says *which* source was asked: "Alpine publishes no descriptions"
+/// and "Flathub had nothing about this one" are two different facts, and the second one
+/// points at the hub's page, linked in the table above the sentence.
+fn prose(rich: Option<&crate::hubs::Rich>, is_apk: bool) -> (String, String) {
+    let description = rich
+        .and_then(|rich| rich.description.as_deref())
+        .and_then(crate::markup::description)
+        .map(|html| format!("<div class=description>{html}</div>"))
+        .unwrap_or_default();
+    let note = if !description.is_empty() {
+        return (description, String::new());
+    } else if is_apk {
+        "<p class=note>The catalogue has no long description for this one: Alpine \
+         publishes none next to its indexes, so no page here has one, and the desktop \
+         shows the same sentence this page does.</p>"
+    } else {
+        "<p class=note>The catalogue has no long description for this one: the hub's own \
+         file lists it in a line and nothing more, and the hub's page, linked above, may \
+         say more than this page can.</p>"
+    };
+    (description, note.to_string())
+}
+
 /// The page for one application.
 ///
 /// `rich` is what a hub said about it, when the entry came from one: upstream's own
@@ -409,9 +440,7 @@ pub fn application(row: &Row, rich: Option<&crate::hubs::Rich>, report: &Report)
         date(report.built_at)
     ));
 
-    let description = rich
-        .and_then(|rich| rich.description.as_deref())
-        .and_then(crate::markup::description);
+    let (description, note) = prose(rich, row.is_apk());
     let shots: Vec<String> = rich.map_or(Vec::new(), |rich| rich.screenshots.clone());
     let shots = if shots.is_empty() {
         String::new()
@@ -429,13 +458,6 @@ pub fn application(row: &Row, rich: Option<&crate::hubs::Rich>, report: &Report)
                 .collect::<Vec<_>>()
                 .join("")
         )
-    };
-    let note = match &description {
-        Some(_) => String::new(),
-        None => "<p class=note>The catalogue has no long description for this one: Alpine \
-                 publishes none next to its indexes, so no page here has one, and the desktop \
-                 shows the same sentence this page does.</p>"
-            .to_string(),
     };
     let body = format!(
         r##"<p class=back><a href="../">&larr; All applications</a></p>
@@ -461,7 +483,7 @@ pub fn application(row: &Row, rich: Option<&crate::hubs::Rich>, report: &Report)
         line = rows::version_line(&row.version, row.download_size, &row.origin),
         install = rows::install_html(row),
         shots = shots,
-        description = description.unwrap_or_default(),
+        description = description,
         facts = facts.join("\n    "),
         note = note,
     );
@@ -583,5 +605,57 @@ mod tests {
             "Showing 40 of 248 applications."
         );
         assert_eq!(status_browse(9, 9, "applications"), "All 9 applications.");
+    }
+
+    /// A hub's answer about one application, with only the field a test is about filled.
+    fn hub_said(description: Option<&str>) -> crate::hubs::Rich {
+        crate::hubs::Rich {
+            id: "org.gimp.GIMP".to_string(),
+            name: "GIMP".to_string(),
+            summary: "Image editor".to_string(),
+            description: description.map(str::to_string),
+            categories: Vec::new(),
+            keywords: Vec::new(),
+            license: None,
+            homepage: None,
+            developer: None,
+            icon: None,
+            screenshots: Vec::new(),
+            runtime: None,
+        }
+    }
+
+    #[test]
+    fn upstream_s_markup_is_boxed_so_the_page_s_own_styles_do_not_reach_into_it() {
+        let (body, note) = prose(
+            Some(&hub_said(Some("<p>Paints.</p><ul><li>Layers</li></ul>"))),
+            true,
+        );
+        assert!(body.starts_with("<div class=description>"), "{body}");
+        assert!(body.ends_with("</div>"), "{body}");
+        assert!(
+            body.contains("<li>Layers</li>"),
+            "a list stays a list: {body}"
+        );
+        assert_eq!(
+            note, "",
+            "a page that has a description says nothing about not having one"
+        );
+    }
+
+    #[test]
+    fn a_page_with_nothing_to_says_which_source_it_asked() {
+        let (body, note) = prose(None, true);
+        assert_eq!(body, "");
+        assert!(
+            note.contains("Alpine publishes none"),
+            "an apk row blames the index that lists it: {note}"
+        );
+        let (_, note) = prose(Some(&hub_said(None)), false);
+        assert!(note.contains("hub's own file"), "{note}");
+        assert!(
+            !note.contains("Alpine"),
+            "a hub-only row has no apk package to blame: {note}"
+        );
     }
 }
