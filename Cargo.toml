@@ -14,10 +14,10 @@ members = ["shared", "build", "site"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-# 1.96 is what Alpine 3.24 ships as `rust`/`cargo`, and it is what the store
+# 1.100 is what Alpine 3.25 ships as `rust`/`cargo`, and it is what the store
 # pins. This repository is not packaged, but a build image with a compiler too
 # old to read the store's crates should say so at once.
-rust-version = "1.96"
+rust-version = "1.100"
 license = "GPL-3.0-only"
 repository = "https://github.com/UFlinux-project/web-store"
 

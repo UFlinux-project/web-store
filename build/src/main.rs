@@ -751,8 +751,8 @@ fn check_budgets(index_len: usize, apps_gzip: usize, files: usize) -> Result<(),
 /// "we changed the URL and it now serves us an error page" is the difference between a
 /// warning and a site that lost three thousand applications in silence.
 ///
-/// The apk floors are a third of what the live indexes hold today (main 5,964 packages,
-/// community 22,710, Alpine 3.24): generous enough to survive a release's worth of
+/// The apk floors are a third of what the live indexes hold today (main 6,100 packages,
+/// community 22,538, Alpine 3.25): generous enough to survive a release's worth of
 /// deletions, low enough to notice a repository that stopped being fetched. Note that
 /// `main` is the smaller of Alpine's two: it is the core, and `community` is everything
 /// else, which is the opposite of what the names suggest. A floor per source, rather

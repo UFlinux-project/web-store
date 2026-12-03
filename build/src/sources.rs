@@ -28,14 +28,14 @@ use ufstore_core::SourceKind;
 /// catalogue starts disagreeing with itself.
 pub const STORE_REVISION: &str = "137e665eafccc66ccc45207bd05e755e546b0883";
 
-/// Alpine 3.24, the release UFLinux is built on.
+/// Alpine 3.25, the release UFLinux is built on.
 const MIRROR: &str = "https://dl-cdn.alpinelinux.org/alpine";
-const BRANCH: &str = "v3.24";
+const BRANCH: &str = "v3.25";
 const ARCH: &str = "x86_64";
 
 /// The project's own repositories, published beside the system.
-const DISTRO_REPO: &str = "https://repo.uflinux.org/apk/v3.24/uflinux";
-const APPS_REPO: &str = "https://apps-repo.uflinux.org/apk/v3.24/uflinux-apps";
+const DISTRO_REPO: &str = "https://repo.uflinux.org/apk/v3.25/uflinux";
+const APPS_REPO: &str = "https://apps-repo.uflinux.org/apk/v3.25/uflinux-apps";
 
 /// One repository's index, parsed, with the source it came from.
 pub struct Feed {
