@@ -46,6 +46,7 @@ if (!pagePath) {
   assert.match(anicraft, /https:\/\/flatpark\.org\/screenshots\/ai\.storyteller\.anicraft-/);
   assert.match(anicraft, /<div class=description><p>/);
   assert.match(anicraft, /ArtCraft Team/);
+  const languageRoutes = new Set(JSON.parse(readFileSync(resolve(assets, "language-routes.json"), "utf8")));
   const shelves = JSON.parse(readFileSync(resolve(import.meta.dirname, "../data/shelves.json"), "utf8"));
   const picks = shelves.shelves.find(({ id }) => id === "hand").ids;
   for (const prefix of ["", "cs/"]) {
@@ -65,9 +66,13 @@ if (!pagePath) {
     for (const html of [home, firefox]) {
       assert.doesNotMatch(html, /(?:href|hx-get)="[^"]*\.html"/);
     }
-    const detailRoute = `app/org.mozilla.firefox`;
-    assert.ok(firefox.includes(`href="${prefix ? "../.." : ".."}/${detailRoute}" lang="en"`));
-    assert.ok(firefox.includes(`href="${prefix ? "../.." : ".."}/cs/${detailRoute}" lang="cs"`));
+    const detailRoute = "/app/org.mozilla.firefox";
+    assert.ok(languageRoutes.has(`/${prefix}app/org.mozilla.firefox`));
+    assert.ok(firefox.includes(`href="/${prefix}languages/?from=${encodeURIComponent(detailRoute)}" data-language-button="${detailRoute}"`));
+    const picker = readFileSync(resolve(dist, prefix, "languages/index.html"), "utf8");
+    assert.match(picker, /data-language-picker[> ]/);
+    assert.match(picker, /href="\/" hreflang="en"/);
+    assert.match(picker, /href="\/cs\/" hreflang="cs"/);
     assert.deepEqual([...firefox.matchAll(/href="appstream:\/\/([^"]+)"/g)].map((match) => match[1]), ["org.mozilla.firefox"]);
     const ordered = [...firefox.match(/<dl class=facts>.*?<dd class=source-tags>(.*?)<\/dd>/s)[1].matchAll(/<span class=source-tag><span>(.*?)<\/span><small>(.*?)<\/small>/g)]
       .map((match) => {
@@ -185,19 +190,8 @@ node("results-heading").setAttribute("data-browse-title", browseTitle);
 node("store-data").textContent = JSON.stringify(manifest);
 node("results").innerHTML = html.match(/<ul id=results class=cards>(.*?)<\/ul>/s)[1];
 if (/<section id=shelves hidden>/.test(html)) node("shelves").setAttribute("hidden", "");
-const languageLinks = [...html.matchAll(/<a href="([^"]*)" lang="[^"]+" hreflang="[^"]+" data-language/g)]
-  .map((match) => {
-    const link = new Node("");
-    link.setAttribute("href", match[1]);
-    return link;
-  });
-const document = {
-  getElementById: (id) => byId.get(id) ?? null,
-  querySelectorAll: (selector) => {
-    assert.equal(selector, "[data-language]");
-    return { length: languageLinks.length, item: (i) => languageLinks[i] };
-  },
-};
+assert.match(html, /data-language-button=/);
+const document = { getElementById: (id) => byId.get(id) ?? null };
 const fetched = [];
 let failNext = pathname === "/cs/all/";
 const serve = async (path) => {
@@ -249,7 +243,6 @@ if (initialQuery) {
   assert.equal(query.value, term);
   assert.equal(node("results-heading").textContent, manifest.locale === "cs" ? "Výsledky hledání" : "Search results");
   assert.ok(results.innerHTML.toLowerCase().includes(term));
-  assert.ok(languageLinks.every((link) => link.getAttribute("href").endsWith(initialQuery)));
 } else if (!node("load-sentinel").classList.contains("hidden")) {
   const first = cards();
   node("load-sentinel").dispatch("store:load-next");

@@ -217,18 +217,6 @@ impl App {
             let url = format!("{path}{search}{fragment}");
             let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&url));
         }
-        if let Ok(links) = self.document.query_selector_all("[data-language]") {
-            for index in 0..links.length() {
-                if let Some(link) = links
-                    .item(index)
-                    .and_then(|node| node.dyn_into::<Element>().ok())
-                    && let Some(href) = link.get_attribute("href")
-                {
-                    let path = href.split('?').next().unwrap_or(&href);
-                    let _ = link.set_attribute("href", &format!("{path}{search}"));
-                }
-            }
-        }
     }
 
     fn apply(&mut self) {

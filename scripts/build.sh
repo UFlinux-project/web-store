@@ -21,4 +21,5 @@ PATH="$PWD/node_modules/.bin:$PATH"
 # exist, so building it second would only move the error to the end of the run.
 wasm-pack build site --release --target web --out-dir pkg --out-name web_store --locked
 
-exec cargo run --release --locked --bin site-build -- --out "${1:-dist}"
+cargo run --release --locked --bin site-build -- --out "${1:-dist}"
+node scripts/language-routes.mjs "${1:-dist}"

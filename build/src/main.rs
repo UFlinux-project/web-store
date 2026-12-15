@@ -562,6 +562,13 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
             let html = page.application(row, rich.get(&row.id), sources);
             site.document(&folder.join(format!("{route}.html")), &html)?;
         }
+        let picker = page::Page {
+            locale,
+            depth: 1,
+            route: "languages/",
+            filters: &filters,
+        };
+        site.document(&folder.join("languages/index.html"), &picker.languages())?;
         let page = page::Page {
             locale,
             depth: 0,
@@ -625,6 +632,8 @@ impl Site<'_> {
         for name in [
             "site.css",
             "store.js",
+            "language-picker.js",
+            "language-picker.css",
             "logo.svg",
             "favicon.svg",
             "LOGO-LICENSE.txt",

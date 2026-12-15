@@ -86,17 +86,14 @@ details summary::-webkit-details-marker { display: none; }
 .site-header nav a, .site-footer nav a { color: var(--muted); white-space: nowrap; }
 .site-header nav a:hover, .site-footer nav a:hover { color: var(--accent); }
 .site-header nav a[aria-current] { color: #fff; }
-/* The language menu the website, the docs and the package browser use: a divider and a
- * plain label rather than a box, so the four headers end the same way. */
 .language {
-  position: relative; flex: 0 0 128px; border-left: 1px solid var(--line);
+  flex: 0 0 128px; border-left: 1px solid var(--line);
   padding-left: 16px; font-size: .875rem; color: var(--muted);
 }
-.language:hover { color: #f5f5f5; }
-.language summary, .store-nav summary { display: flex; align-items: center; gap: 9px; }
-.language summary { gap: 10px; min-height: 38px; }
-.language summary .ui-icon { flex: 0 0 14px; width: 14px; min-width: 14px; font-size: .875rem; }
-.language summary .ui-chevron { font-size: .7rem; }
+.language .language-button { display: flex; align-items: center; gap: .55rem; min-height: 38px; min-width: 0; color: inherit; }
+.language .language-button-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.language .language-button:hover { color: #fff; }
+.store-nav summary { display: flex; align-items: center; gap: 9px; }
 /* The way across to the package browser, at the top of the page rather than in the
  * navbar: the browser puts its way back in the same corner of its own pages, level with
  * the heading. Whatever follows takes a narrower first line rather than running under it. */
@@ -108,14 +105,6 @@ details summary::-webkit-details-marker { display: none; }
   color: var(--muted); font-size: .875rem; white-space: nowrap;
 }
 .site-switch:hover { border-color: var(--accent); background: #303030; }
-.language > div {
-  position: absolute; z-index: 2; top: 100%; right: 0;
-  width: 112px; padding: 4px;
-  border: 1px solid var(--line); border-radius: 7px; background: var(--panel);
-}
-.language a { display: block; padding: 8px; border-radius: 4px; }
-.language a:hover, .language a[aria-current] { background: #303030; color: #fff; }
-
 .store-layout {
   display: grid;
   grid-template-columns: clamp(200px, 15vw, 260px) minmax(0, 1fr);
@@ -307,3 +296,11 @@ main { min-width: 0; }
 .feature-art:has(.feature-image:not([hidden])) > .feature-fallback { display: none; }
 .icon[data-monogram]:not(:has(img:not([hidden])))::before { content: attr(data-monogram); }
 .screenshots:not(:has(img:not([hidden]))) { display: none; }
+
+.store-layout.language-picker-layout { display: block; }
+.language-picker-layout .sidebar { display: none; }
+.language-picker-layout .language-picker { max-width: 70rem; }
+
+.language .language-button { padding-inline: .5rem; border: 1px solid #454545; border-radius: .55rem; background: #242424; }
+.language .language-button:hover { border-color: #88b8f3; background: #303030; }
+.language .language-button i, .language .language-button .uf-icon, .language .language-button .ui-icon { flex: 0 0 14px; width: 14px; text-align: center; }

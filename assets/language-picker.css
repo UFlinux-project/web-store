@@ -1,0 +1,22 @@
+.language-button { display: inline-flex; align-items: center; gap: .55rem; min-height: 38px; max-width: 100%; color: inherit; text-decoration: none; }
+.language-button-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.language-button:hover { color: #fff; }
+.language-picker { padding-block: 1.5rem 4rem; }
+.language-picker [hidden] { display: none !important; }
+.language-picker-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem 2rem; margin-block: 0 1.25rem; }
+.language-picker-search { flex: 1 1 18rem; max-width: 34rem; }
+.language-picker-search label { display: block; margin-block-end: .35rem; font-weight: 500; }
+.language-picker-search input { display: block; width: 100%; min-height: 2.85rem; box-sizing: border-box; padding: .6rem .8rem; border: 1px solid #636363; border-radius: .55rem; background: #242424; color: #f5f5f5; font: inherit; }
+.language-picker a:focus-visible, .language-picker input:focus-visible, .language-button:focus-visible { outline: 2px solid #88b8f3; outline-offset: 3px; border-radius: .35rem; }
+.language-picker-status { min-height: 1.5em; color: #bcbcbc; }
+.language-picker-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem; margin: 0 !important; padding: 0 !important; list-style: none; }
+.language-picker-grid > li { display: flex; min-width: 0; margin: 0 !important; }
+.language-picker-card { display: flex; align-items: flex-start; gap: .8rem; width: 100%; padding: 1rem; border: 1px solid #454545; border-radius: .7rem; background: #242424; color: #f5f5f5 !important; text-decoration: none !important; overflow-wrap: anywhere; }
+.language-picker-card:hover { background: #303030; border-color: #88b8f3; }
+.language-picker-card[aria-current] { border-color: #88b8f3; background: #20344c; }
+.language-picker-flag { font-size: 1.35rem; line-height: 1.4; }
+.language-picker-native, .language-picker-english, .language-picker-current { display: block; }
+.language-picker-native { font-weight: 600; }
+.language-picker-english { color: #cbc9c9; font-size: .88rem; }
+.language-picker-current { margin-block-start: .25rem; color: #b9d7fc; font-size: .8rem; }
+.language-picker-back { color: #88b8f3 !important; }

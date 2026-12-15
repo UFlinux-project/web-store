@@ -78,6 +78,8 @@ invalidate when the catalogue changes.
   `assets/apps-<hash>.bin`, one content-addressed application catalogue.
 - The store shares its navbar with the website, docs, and package browser. Discover
   offers a *Show Packages instead* button beside its heading.
+- `languages/` and `cs/languages/` list the two storefront languages. Switching
+  languages keeps the current catalogue page and search query.
 - `assets/store.js` loads the WebAssembly search module on listing pages. The htmx 4.0.1
   preload extension loads from cdnjs and fetches internal pages on mouseover.
 - `data/catalog.sha256` - the fingerprint the refresh workflow compares against. It covers

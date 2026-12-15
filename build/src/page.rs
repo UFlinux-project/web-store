@@ -71,18 +71,16 @@ impl Page<'_> {
         let home = self.home();
         let assets = self.asset_root();
         let shell_version = SHELL_VERSION.as_str();
-        let language_link = |locale: Locale, name: &str| {
-            let current = if locale == self.locale {
-                " aria-current=page"
-            } else {
-                ""
-            };
-            format!(
-                r#"<a href="{assets}{}{route}" lang="{code}" hreflang="{code}" data-language{current}>{name}</a>"#,
-                locale.prefix(),
-                route = self.route,
-                code = locale.code()
-            )
+        let picker = self.route == "languages/";
+        let no_return = picker || self.route == "404";
+        let return_path = if no_return { "/".to_owned() } else { format!("/{}", self.route) };
+        let return_query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("from", &return_path)
+            .finish();
+        let picker_styles = if picker {
+            r#"<link rel=stylesheet href="/assets/language-picker.css">"#
+        } else {
+            ""
         };
         let nav_link = |target: &str, label: &str, icon_name, active| {
             let current = if active { " aria-current=page" } else { "" };
@@ -163,7 +161,7 @@ impl Page<'_> {
         } else {
             format!(" action=\"{home}{search_action}\"")
         };
-        let script = if self.route == "404" {
+        let script = if self.route == "404" || picker {
             String::new()
         } else {
             format!(
@@ -185,6 +183,7 @@ impl Page<'_> {
 <style>{critical}</style>
 <link rel=stylesheet href="{assets}assets/site.css?v={shell_version}">
 <link rel=stylesheet href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&amp;display=swap">
+{picker_styles}<script defer src="/assets/language-picker.js"></script>
 {state_html}{script}
 </head>
 <body>
@@ -199,10 +198,10 @@ impl Page<'_> {
     <a href="https://docs.uflinux.org/{prefix}">{docs}</a>
     <a href="{home}" aria-current=page>{store}</a>
   </nav>
-  <details class=language><summary aria-label="{select_lang}">{language_icon}{language_name}{chevron}</summary><div>{languages}</div></details>
+  <div class=language><a class="language-button" href="/{prefix}languages/?{return_query}" data-language-button="{return_path}"{language_home} aria-label="{select_lang}">{language_icon}<span class="language-button-label">{language_name}</span></a></div>
 </header>
 </div>
-<div class=store-layout>
+<div class="store-layout{picker_class}">
   <aside class=sidebar>
     <form id=search class=search role=search method=get{search_action}>
       <label class=visually-hidden for=query>{search_label}</label>
@@ -236,13 +235,9 @@ impl Page<'_> {
             select_lang = tr("Select language", "Vybrat jazyk"),
             language_icon = icon("language"),
             language_name = tr("English", "Čeština"),
-            chevron = icon("chevron"),
-            languages = match self.locale {
-                Locale::En =>
-                    language_link(Locale::En, "English") + &language_link(Locale::Cs, "Čeština"),
-                Locale::Cs =>
-                    language_link(Locale::Cs, "Čeština") + &language_link(Locale::En, "English"),
-            },
+            return_path = esc(&return_path),
+            language_home = if no_return { " data-language-home" } else { "" },
+            picker_class = if picker { " language-picker-layout" } else { "" },
             search_label = tr("Search apps", "Hledat aplikace"),
             search_submit = tr("Search", "Hledat"),
             search_icon = icon("search"),
@@ -475,6 +470,42 @@ impl Page<'_> {
             about = tr("About this app", "O aplikaci"),
         );
         self.document(&row.name, &body, None)
+    }
+
+    pub fn languages(&self) -> String {
+        let tr = |en, cs| self.locale.text(en, cs);
+        let title = tr("Select language", "Vybrat jazyk");
+        let card = |locale: Locale, english, native, flag| {
+            let (selected, current) = if locale == self.locale {
+                (" aria-current=true", format!(r#"<span class="language-picker-current">{}</span>"#, tr("Current language", "Aktuální jazyk")))
+            } else {
+                ("", String::new())
+            };
+            let alternate = if english == native { String::new() } else {
+                format!(r#"<bdi class="language-picker-english" lang="en">{english}</bdi>"#)
+            };
+            format!(r#"<li data-language-card data-language-tag="{code}"><a class="language-picker-card" href="/{prefix}" hreflang="{code}"{selected}>
+<span class="language-picker-flag" aria-hidden="true">{flag}</span><span><bdi class="language-picker-native" lang="{code}">{native}</bdi>{alternate}{current}</span></a></li>"#,
+                code = locale.code(), prefix = locale.prefix())
+        };
+        let en = card(Locale::En, "English", "English", "🇺🇸");
+        let cs = card(Locale::Cs, "Czech", "Čeština", "🇨🇿");
+        let cards = if self.locale == Locale::Cs { cs + &en } else { en + &cs };
+        let body = format!(r#"<h1>{title}</h1>
+<div class="language-picker" data-language-picker>
+<div class="language-picker-controls"><div class="language-picker-search" data-language-search hidden>
+<label for="language-search">{search}</label><input id="language-search" type="search" autocomplete="off"></div>
+<a class="language-picker-back" data-language-back href="/{prefix}">{back}</a></div>
+<p class="language-picker-status" role="status" data-one-result="{one}" data-results="{results}"></p>
+<ul class="language-picker-grid">{cards}</ul><p data-no-languages hidden>{empty}</p></div>"#,
+            prefix = self.locale.prefix(),
+            search = tr("Search languages", "Hledat jazyky"),
+            back = tr("Back to the page", "Zpět na stránku"),
+            one = tr("1 language", "1 jazyk"),
+            results = tr("{count} languages", "Počet jazyků: {count}"),
+            empty = tr("No languages found.", "Žádné jazyky nenalezeny."),
+        );
+        self.document(title, &body, None)
     }
 
     pub fn not_found(&self) -> String {
