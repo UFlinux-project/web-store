@@ -593,7 +593,11 @@ fn flatpark_document(id: &str, text: &str) -> Option<Rich> {
                 .and_then(|heading| heading.next_sibling_element())
                 .map(|body| body.inner_html()),
         )
-        .find(|html| crate::markup::description(html).is_some());
+        .find(|html| crate::markup::description(html).is_some())
+        // The same cap as AppStream's: these are somebody else's words too, and a hub
+        // that put its whole changelog behind that heading would otherwise be writing
+        // our payload for us.
+        .map(|html| crate::appstream::capped(&html, crate::appstream::MAX_DESCRIPTION));
     let detail = |label| {
         document
             .select(&select("dt"))

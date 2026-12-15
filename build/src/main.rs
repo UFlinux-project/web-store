@@ -723,11 +723,14 @@ fn check_budgets(index_len: usize, apps_gzip: usize, files: usize) -> Result<(),
         over("index.html", index_len, 60 * 1024),
         // The default page's data, fetched on load: every application in every hub, each
         // with its name, its one-liner, its search words and its icon's URL. Measured on
-        // a real build: 3,885 applications, 4.0 MB of catalogue, 1.35 MB gzipped, which
+        // a real build: 3,951 applications, 5.0 MB of catalogue, 1.60 MB gzipped, which
         // is what "search every application without asking a server" costs and why the
-        // page draws its first cards from the HTML before any of it arrives. The budget
-        // is that number plus the headroom of a hub's worth of growth.
-        over("the application slice", apps_gzip, 1600 * 1024),
+        // page draws its first cards from the HTML before any of it arrives. The number
+        // was 1.35 MB until FlatPark's about sections were read as descriptions too: the
+        // slice carries a description per application because it is the store's own
+        // format, and 438 applications gained one. The budget is that number plus the
+        // headroom of a hub's worth of growth.
+        over("the application slice", apps_gzip, 1750 * 1024),
         // Not bytes: Pages serves twenty thousand files on the free plan, and a detail
         // page per application is the only part of the site that grows without a budget.
         (files > 19_000).then(|| {

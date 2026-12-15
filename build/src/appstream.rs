@@ -35,8 +35,9 @@ const APPLICATION_TYPES: &[&str] = &["desktop-application", "console-application
 /// The page caps what it prints at less than this; the gap is so a description cut here
 /// cannot end in the middle of a tag. Flathub's longest descriptions are tens of
 /// kilobytes of release notes, and four thousand of them is memory the build has no use
-/// for.
-const MAX_DESCRIPTION: usize = 12_000;
+/// for. Every hub's words go through the same cap, whoever wrote them and whatever page
+/// they were read out of.
+pub(crate) const MAX_DESCRIPTION: usize = 12_000;
 
 /// The longest single field a page can be built from, so one hub's mistake cannot make
 /// a name forty kilobytes long.
@@ -346,7 +347,7 @@ fn nested(inner: &str, wanted: &str, limit: usize) -> Vec<String> {
 }
 
 /// The shortest prefix of a hub's sentence, so one oversized field cannot be a page.
-fn capped(text: &str, limit: usize) -> String {
+pub(crate) fn capped(text: &str, limit: usize) -> String {
     if text.len() <= limit {
         return text.to_string();
     }
