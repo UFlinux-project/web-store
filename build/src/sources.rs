@@ -1,15 +1,7 @@
 //! Where the data comes from.
 //!
-//! Four apk indexes - Alpine's two and the project's own two - one alias overlay
-//! from the store, and one of our own on top of it. The matrix lives here rather
-//! than in a config file because it is a handful of strings and because a build
-//! that silently fetched a different architecture than the one the desktop runs
-//! would produce a list nobody can reproduce.
-//!
-//! Fetching is `curl`, as a child process, for three reasons: the build needs no
-//! HTTP stack of its own, `curl` is on every image this runs on, and
-//! `--max-filesize` refuses an index that has grown past any sane size before it
-//! fills the disk.
+//! Alpine main and community plus one UFLinux manifest. Separate application
+//! and system categories retain their existing shelves and priorities.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -35,7 +27,7 @@ const ARCH: &str = "x86_64";
 
 /// The project's own repositories, published beside the system.
 const DISTRO_REPO: &str = "https://repo.uflinux.org/apk/v3.25/uflinux";
-const APPS_REPO: &str = "https://apps-repo.uflinux.org/apk/v3.25/uflinux-apps";
+const MANIFEST: &str = "https://repo.uflinux.org/apk/v3.25/uflinux/manifest.json";
 
 /// One repository's index, parsed, with the source it came from.
 pub struct Feed {
@@ -54,14 +46,7 @@ struct Repository {
     origin: Origin,
 }
 
-/// Every apk repository the site covers.
-///
-/// The project's own two are here as well as Alpine's: `apps-repo` holds the
-/// seventeen applications the project writes itself, and a storefront that opens
-/// with somebody else's catalogue while its own is missing is a mirror rather
-/// than a shop. `repo.uflinux.org` is mostly the system's own furniture - the
-/// installer, connman, the bootsplash - and the heuristic files those where they
-/// belong rather than on the front page.
+/// The two UFLinux catalog categories share the same authenticated origin.
 fn repositories() -> Vec<Repository> {
     let alpine = |name: &'static str, title: &'static str| Repository {
         name,
@@ -80,26 +65,91 @@ fn repositories() -> Vec<Repository> {
         },
         Repository {
             name: "uflinux-apps",
-            url: APPS_REPO.to_string(),
+            url: DISTRO_REPO.to_string(),
             title: "UFLinux apps",
             origin: Origin::UflinuxApps,
         },
     ]
 }
 
+/// Adapt APKv3 fields to the text reader in the pinned store dependency.
+fn project_index(bytes: &[u8], apps: bool) -> Result<ApkIndex, String> {
+    let manifest: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let records = manifest["catalog"][ARCH]
+        .as_object()
+        .ok_or("Missing UFLinux architecture")?;
+    let mut text = String::new();
+    for row in records.values() {
+        if (row["project"] == "apps") != apps {
+            continue;
+        }
+        for (letter, key) in [
+            ("P", "name"),
+            ("V", "version"),
+            ("C", "hashes"),
+            ("A", "arch"),
+            ("T", "description"),
+            ("S", "file-size"),
+            ("I", "installed-size"),
+            ("U", "url"),
+            ("L", "license"),
+            ("o", "origin"),
+            ("m", "maintainer"),
+            ("t", "build-time"),
+            ("c", "repo-commit"),
+            ("D", "depends"),
+            ("p", "provides"),
+            ("i", "install-if"),
+            ("k", "provider-priority"),
+        ] {
+            let value = match &row[key] {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Number(n) => n.to_string(),
+                serde_json::Value::Array(a) => a
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                _ => continue,
+            };
+            text.push_str(&format!("{letter}:{}\n", value.replace(['\r', '\n'], " ")));
+        }
+        text.push('\n');
+    }
+    if text.is_empty() {
+        return Err("Empty UFLinux category".into());
+    }
+    Ok(ApkIndex::from_text(&text))
+}
+
 /// Fetches every index. With a fixture directory the same build runs offline,
 /// which is what the tests and anyone without network access need.
 pub fn gather(fixture: Option<&Path>) -> Result<Vec<Feed>, String> {
     let mut feeds = Vec::new();
+    let manifest = if fixture.is_none() {
+        Some(fetch(MANIFEST, 8_388_608)?)
+    } else {
+        None
+    };
     for (position, repository) in repositories().into_iter().enumerate() {
-        let index_url = ufstore_apk::index_url(&repository.url, ARCH);
+        let project = repository.url == DISTRO_REPO;
+        let index_url = if project {
+            MANIFEST.to_string()
+        } else {
+            ufstore_apk::index_url(&repository.url, ARCH)
+        };
         let bytes = match fixture {
             Some(directory) => std::fs::read(directory.join(format!("{}.tar.gz", repository.name)))
                 .map_err(|error| format!("{}: {error}", directory.display()))?,
+            None if project => manifest.as_ref().unwrap().clone(),
             None => fetch(&index_url, 40_000_000)?,
         };
-        let index = ApkIndex::from_tar_gz(&bytes)
-            .map_err(|error| format!("{}: index would not parse: {error}", repository.name))?;
+        let index = if project && fixture.is_none() {
+            project_index(&bytes, repository.origin == Origin::UflinuxApps)?
+        } else {
+            ApkIndex::from_tar_gz(&bytes)
+                .map_err(|error| format!("{}: index would not parse: {error}", repository.name))?
+        };
         feeds.push(Feed {
             source: Source {
                 key: format!("apk:{}", repository.name),
@@ -239,6 +289,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unified_categories_do_not_duplicate_packages() {
+        let data = br#"{"catalog":{"x86_64":{"one":{"project":"apps","name":"files","version":"1-r0"},"two":{"project":"kernel","name":"linux","version":"2-r0"}}}}"#;
+        assert_eq!(project_index(data, true).unwrap().len(), 1);
+        assert_eq!(project_index(data, false).unwrap().len(), 1);
+    }
+
+    #[test]
     fn the_project_s_own_repositories_are_covered() {
         let names: Vec<&str> = repositories().iter().map(|r| r.name).collect();
         assert_eq!(
@@ -251,7 +308,7 @@ mod tests {
             .find(|r| r.name == "uflinux-apps")
             .expect("the apps repository is covered");
         assert_eq!(apps.origin, Origin::UflinuxApps);
-        assert_eq!(apps.url, APPS_REPO);
+        assert_eq!(apps.url, DISTRO_REPO);
     }
 
     #[test]
