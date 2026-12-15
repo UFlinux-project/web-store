@@ -73,7 +73,11 @@ impl Page<'_> {
         let shell_version = SHELL_VERSION.as_str();
         let picker = self.route == "languages/";
         let no_return = picker || self.route == "404";
-        let return_path = if no_return { "/".to_owned() } else { format!("/{}", self.route) };
+        let return_path = if no_return {
+            "/".to_owned()
+        } else {
+            format!("/{}", self.route)
+        };
         let return_query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("from", &return_path)
             .finish();
@@ -237,7 +241,11 @@ impl Page<'_> {
             language_name = tr("English", "Čeština"),
             return_path = esc(&return_path),
             language_home = if no_return { " data-language-home" } else { "" },
-            picker_class = if picker { " language-picker-layout" } else { "" },
+            picker_class = if picker {
+                " language-picker-layout"
+            } else {
+                ""
+            },
             search_label = tr("Search apps", "Hledat aplikace"),
             search_submit = tr("Search", "Hledat"),
             search_icon = icon("search"),
@@ -477,21 +485,37 @@ impl Page<'_> {
         let title = tr("Select language", "Vybrat jazyk");
         let card = |locale: Locale, english, native, flag| {
             let (selected, current) = if locale == self.locale {
-                (" aria-current=true", format!(r#"<span class="language-picker-current">{}</span>"#, tr("Current language", "Aktuální jazyk")))
+                (
+                    " aria-current=true",
+                    format!(
+                        r#"<span class="language-picker-current">{}</span>"#,
+                        tr("Current language", "Aktuální jazyk")
+                    ),
+                )
             } else {
                 ("", String::new())
             };
-            let alternate = if english == native { String::new() } else {
+            let alternate = if english == native {
+                String::new()
+            } else {
                 format!(r#"<bdi class="language-picker-english" lang="en">{english}</bdi>"#)
             };
-            format!(r#"<li data-language-card data-language-tag="{code}"><a class="language-picker-card" href="/{prefix}" hreflang="{code}"{selected}>
+            format!(
+                r#"<li data-language-card data-language-tag="{code}"><a class="language-picker-card" href="/{prefix}" hreflang="{code}"{selected}>
 <span class="language-picker-flag" aria-hidden="true">{flag}</span><span><bdi class="language-picker-native" lang="{code}">{native}</bdi>{alternate}{current}</span></a></li>"#,
-                code = locale.code(), prefix = locale.prefix())
+                code = locale.code(),
+                prefix = locale.prefix()
+            )
         };
         let en = card(Locale::En, "English", "English", "🇺🇸");
         let cs = card(Locale::Cs, "Czech", "Čeština", "🇨🇿");
-        let cards = if self.locale == Locale::Cs { cs + &en } else { en + &cs };
-        let body = format!(r#"<h1>{title}</h1>
+        let cards = if self.locale == Locale::Cs {
+            cs + &en
+        } else {
+            en + &cs
+        };
+        let body = format!(
+            r#"<h1>{title}</h1>
 <div class="language-picker" data-language-picker>
 <div class="language-picker-controls"><div class="language-picker-search" data-language-search hidden>
 <label for="language-search">{search}</label><input id="language-search" type="search" autocomplete="off"></div>
