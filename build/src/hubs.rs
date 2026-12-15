@@ -570,12 +570,30 @@ fn flatpark_document(id: &str, text: &str) -> Option<Rich> {
     let summary = field("/description").map(str::to_owned).unwrap_or_else(|| {
         marketing_stripped(meta("meta[name='description']").unwrap_or_default())
     });
+    // FlatPark's own prose, from the "About" section. The site has carried that text in
+    // two layouts: as the element after an `<h2>About</h2>`, and, since its redesign, in a
+    // scrollable block marked `data-about-scroll`, whose heading reads "About this app".
+    // The block is preferred because it holds the whole description rather than the lead
+    // sentence, and the heading is matched by prefix so a reworded title does not empty
+    // every page's about box. What the filter rejects - a section of nothing but a
+    // screenshot, say - is no description at all, and the page then says so itself.
     let description = document
-        .select(&select("h2"))
-        .find(|heading| heading.text().collect::<String>().trim() == "About")
-        .and_then(|heading| heading.next_sibling_element())
+        .select(&select("[data-about-scroll]"))
         .map(|body| body.inner_html())
-        .filter(|html| crate::markup::description(html).is_some());
+        .chain(
+            document
+                .select(&select("h2"))
+                .find(|heading| {
+                    heading
+                        .text()
+                        .collect::<String>()
+                        .trim()
+                        .starts_with("About")
+                })
+                .and_then(|heading| heading.next_sibling_element())
+                .map(|body| body.inner_html()),
+        )
+        .find(|html| crate::markup::description(html).is_some());
     let detail = |label| {
         document
             .select(&select("dt"))
@@ -794,6 +812,26 @@ mod tests {
         );
         assert_eq!(flathub.description, rich.description);
         assert!(flatpark_media("//other.example/icons/test.png", "/icons/").is_none());
+    }
+
+    #[test]
+    fn flatpark_s_redesigned_page_still_gives_up_its_description() {
+        // The shape the site serves since its redesign: the heading reads "About this
+        // app" and the prose sits in a dialog rather than beside the heading.
+        let html = r#"<html><body><main>
+            <div data-about-section><h2 class="text-xl">About this app</h2>
+            <p class="lead">Maintained independently of the AniCraft project.</p></div>
+            <div data-about-scroll class="overflow-y-auto"><p>An open-source studio.</p><ul class="list-disc"><li>Vector tools</li></ul></div>
+            <h2>Details</h2></main></body></html>"#;
+        let rich = flatpark_document("ai.storyteller.anicraft", html).expect("listing");
+        assert_eq!(
+            rich.description
+                .as_deref()
+                .and_then(crate::markup::description)
+                .as_deref(),
+            Some("<p>An open-source studio.</p><ul><li>Vector tools</li></ul>"),
+            "the whole description, not the lead sentence, and no layout classes"
+        );
     }
 
     #[test]
