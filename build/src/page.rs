@@ -527,7 +527,7 @@ impl Page<'_> {
             back = tr("Back to the page", "Zpět na stránku"),
             one = tr("1 language", "1 jazyk"),
             results = tr("{count} languages", "Počet jazyků: {count}"),
-            empty = tr("No languages found.", "Žádné jazyky nenalezeny."),
+            empty = tr("No languages found.", "Nenašli jsme žádný odpovídající jazyk."),
         );
         self.document(title, &body, None)
     }
