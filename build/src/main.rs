@@ -20,9 +20,11 @@ use std::time::Instant;
 use std::time::SystemTime;
 
 use serde::Serialize;
+use shared::index::Row;
 use shared::index::Rows;
 use shared::locale::Locale;
 use shared::rows;
+use shared::rows::Filter;
 use shared::search;
 use shared::thousands;
 use ufstore_catalog::Aliases;
@@ -53,11 +55,24 @@ pub struct Report {
     pub shown: usize,
     pub apps_bytes: usize,
     pub apps_gzip: usize,
+    /// The Brotli form of the same bytes, which is what every browser in 2026 is handed.
+    pub apps_brotli: usize,
+    /// Milliseconds the two compression passes took, side by side. The build's own cost, and
+    /// the largest part of it: see the note where the encodings are written.
+    pub compress_ms: u128,
+    /// Milliseconds the detail pages took, both locales together, on as many cores as the
+    /// machine offered. The other number the generator owns: see `write_application_pages`.
+    pub pages_ms: u128,
     pub index_bytes: usize,
     /// Detail pages written, and files in the deploy. Both are platform limits: Pages
     /// allows twenty thousand files, and a build has twenty minutes.
     pub pages: usize,
     pub files: usize,
+    /// Milliseconds from the first file written to the last, on the machine that built. The
+    /// render-and-write phase is the part of a build this repository owns — everything else
+    /// is a round trip to somebody else's server — so it is the number a change to the
+    /// generator has to move before it is worth having.
+    pub write_ms: u128,
     pub scan: Scan,
     /// Every source that contributed a row, in the order the pages name them, with the
     /// number of rows it contributed, for build diagnostics and completeness checks.
@@ -76,13 +91,15 @@ impl Report {
             println!("  {key}: {} rows", thousands(*count));
         }
         println!(
-            "assets: applications {} KB ({} KB gzipped)",
+            "assets: applications {} KB ({} KB gzipped, {} KB Brotli in {} ms)",
             self.apps_bytes / 1024,
             self.apps_gzip / 1024,
+            self.apps_brotli / 1024,
+            self.compress_ms,
         );
         println!(
-            "pages: {} application pages, {} files in the deploy",
-            self.pages, self.files
+            "pages: {} application pages, {} files in the deploy, written in {} ms (detail pages {} ms)",
+            self.pages, self.files, self.write_ms, self.pages_ms
         );
         println!("index.html: {} KB", self.index_bytes / 1024);
         println!(
@@ -281,9 +298,13 @@ fn run(args: &Arguments) -> Result<Report, String> {
         shown: args.rows,
         apps_bytes: apps_bytes.len(),
         apps_gzip: gzip_len(&apps_bytes),
+        apps_brotli: 0,
+        compress_ms: 0,
+        pages_ms: 0,
         index_bytes: 0,
         pages: 0,
         files: 0,
+        write_ms: 0,
         scan,
         sources: count_by_source(&all_rows),
         warnings,
@@ -318,6 +339,10 @@ fn run(args: &Arguments) -> Result<Report, String> {
     report.index_bytes = wrote.index;
     report.pages = wrote.pages;
     report.files = wrote.files;
+    report.write_ms = wrote.write_ms;
+    report.apps_brotli = wrote.apps_brotli;
+    report.compress_ms = wrote.compress_ms;
+    report.pages_ms = wrote.pages_ms;
     // The numbers first, then the verdicts: a build that failed a budget has to say what
     // the number was, and the workflow's log is the only place anyone will see it.
     report.print();
@@ -437,10 +462,19 @@ struct Wrote {
     index: usize,
     pages: usize,
     files: usize,
+    write_ms: u128,
+    /// The Brotli form of the catalogue, and what both encodings took: they are the build's
+    /// own cost, printed so that a change to the generator is judged against the seconds it
+    /// actually moved rather than against the whole run.
+    apps_brotli: usize,
+    compress_ms: u128,
+    /// What the detail pages took, over both locales, on the cores the machine offered.
+    pages_ms: u128,
 }
 
 /// Writes every file the site is made of, and returns the size of the index page.
 fn write(site: &mut Site) -> Result<Wrote, String> {
+    let started = Instant::now();
     // The inputs are copied out of `site` before the first write: `Site::file` takes
     // `&mut self` to count files, and a loop over `apps_rows.items` would otherwise
     // be holding the borrow it is writing through.
@@ -461,7 +495,7 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if (name.starts_with("apps-") || name.starts_with("all-")) && name.ends_with(".bin") {
+            if (name.starts_with("apps-") || name.starts_with("all-")) && name.contains(".bin") {
                 std::fs::remove_file(entry.path()).map_err(|error| error.to_string())?;
             }
         }
@@ -470,6 +504,41 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
     std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
     let apps_name = format!("apps-{}.bin", short_hash(apps_bytes));
     site.file(&assets.join(&apps_name), apps_bytes)?;
+    let compress_at = Instant::now();
+    // The catalogue is five megabytes of index and every page that searches loads it, and
+    // Cloudflare Pages hands an `application/octet-stream` body out uncompressed. So the
+    // build writes the encodings beside it: Pages serves the one the browser asked for, and
+    // a reader downloads a fifth of the file. The plain name stays, for a client that asks
+    // for no encoding at all.
+    //
+    // The two passes are independent of each other, so they run side by side, and the Brotli
+    // one is the most expensive step in the build and deliberately expensive. Measured by this
+    // binary over today's 5.3 MB catalogue: quality 11 costs 13.9 s and writes 1202 KB,
+    // quality 10 costs 7.4 s and writes 1251 KB, quality 9 costs 1.1 s and writes 1321 KB.
+    // The cheaper passes would cut a build by seconds and cost every reader who searches tens
+    // of kilobytes; a build has twenty minutes and a reader has one connection, so 11 stays
+    // and the run prints the number it cost.
+    let mut encodings: Vec<(&str, Result<Vec<u8>, String>)> = Vec::new();
+    std::thread::scope(|scope| {
+        let brotli = scope.spawn(|| brotli_bytes(apps_bytes));
+        let gzip = scope.spawn(|| gzip_bytes(apps_bytes));
+        let joined = |handle: std::thread::ScopedJoinHandle<'_, Result<Vec<u8>, String>>| {
+            match handle.join() {
+                Ok(bytes) => bytes,
+                Err(_) => Err("a catalogue compressor stopped".to_string()),
+            }
+        };
+        encodings = vec![(".br", joined(brotli)), (".gz", joined(gzip))];
+    });
+    let mut apps_brotli = 0;
+    for (suffix, bytes) in encodings {
+        let bytes = bytes?;
+        if suffix == ".br" {
+            apps_brotli = bytes.len();
+        }
+        site.file(&assets.join(format!("{apps_name}{suffix}")), &bytes)?;
+    }
+    let compress_ms = compress_at.elapsed().as_millis();
 
     let filters = rows::filters(&apps_rows.items);
     let printed: Vec<_> = apps_rows.items.iter().take(report.shown).collect();
@@ -511,6 +580,10 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
         })
         .collect();
     let mut index_len = 0;
+    // The detail pages are the phase this generator owns, so the run carries its own stopwatch
+    // for it: the number a change to the generator has to move is this one, not the whole write
+    // phase, most of which is the catalogue's Brotli encoding.
+    let mut pages_ms: u128 = 0;
     for locale in [Locale::En, Locale::Cs] {
         let folder = out.join(locale.prefix());
         let page = page::Page {
@@ -550,18 +623,16 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
             let html = page.listing(rows, *total, Some(filter), "", &manifest);
             site.document(&folder.join(&route).join("index.html"), &html)?;
         }
-        for row in &apps_rows.items {
-            let route = rows::page_path(&row.id);
-            let page = page::Page {
-                locale,
-                depth: 1,
-                route: &route,
-                filters: &filters,
-            };
-            let sources = &sources_by_app[&row.id];
-            let html = page.application(row, rich.get(&row.id), sources);
-            site.document(&folder.join(format!("{route}.html")), &html)?;
-        }
+        let writing = Instant::now();
+        site.written += write_application_pages(
+            &folder,
+            &apps_rows.items,
+            &filters,
+            rich,
+            &sources_by_app,
+            locale,
+        )?;
+        pages_ms += writing.elapsed().as_millis();
         let picker = page::Page {
             locale,
             depth: 1,
@@ -586,7 +657,83 @@ fn write(site: &mut Site) -> Result<Wrote, String> {
         index: index_len,
         pages: apps_rows.items.len(),
         files: site.written,
+        write_ms: started.elapsed().as_millis(),
+        apps_brotli,
+        compress_ms,
+        pages_ms,
     })
+}
+
+/// Renders and writes one locale's detail pages, on as many cores as the machine offers.
+///
+/// Every one of these pages is a formatting pass and a file write, sharing nothing with its
+/// neighbours but the read-only catalogue behind them, so the phase has no reason to be
+/// serial. Measured on the machine that writes this sentence, over both locales' ~7,900 pages:
+/// 156 ms with one worker per core and 1,093 ms pinned to a single one, in a build whose whole
+/// write phase went from 16.0 s to 14.4 s when this function took over that part of it. What is
+/// left of the phase is the catalogue's own encodings, beside the call site, and that cost is a
+/// choice rather than an inefficiency.
+///
+/// Each worker takes a contiguous slice of the catalogue, so the order a directory listing
+/// comes back in still follows the catalogue's own order, and the directory every page lands
+/// in is made before the workers start: `page_path` puts every detail page in one `app/`
+/// folder, so a per-page `create_dir_all` is eight thousand syscalls for one directory.
+/// The count is what the deploy's file budget is measured against, so a worker that failed
+/// has to say so rather than write a smaller number.
+fn write_application_pages(
+    folder: &Path,
+    items: &[Row],
+    filters: &[Filter],
+    rich: &BTreeMap<String, hubs::Rich>,
+    sources: &BTreeMap<String, Vec<(String, Vec<&'static str>)>>,
+    locale: Locale,
+) -> Result<usize, String> {
+    // Every detail page lands in one `app/` folder, because `page_path` puts it there; the
+    // folder is made once, here, instead of once per page.
+    let pages = folder.join("app");
+    std::fs::create_dir_all(&pages).map_err(|error| format!("{}: {error}", pages.display()))?;
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(1)
+        .min(items.len().max(1));
+    let chunk = items.len().div_ceil(workers).max(1);
+    let mut totals: Vec<Result<usize, String>> = Vec::new();
+    std::thread::scope(|scope| {
+        let handles = items
+            .chunks(chunk)
+            .map(|batch| {
+                scope.spawn(move || -> Result<usize, String> {
+                    let mut written = 0;
+                    for row in batch {
+                        let route = rows::page_path(&row.id);
+                        let page = page::Page {
+                            locale,
+                            depth: 1,
+                            route: &route,
+                            filters,
+                        };
+                        let html = page.application(row, rich.get(&row.id), &sources[&row.id]);
+                        let path = folder.join(format!("{route}.html"));
+                        std::fs::write(&path, html.as_bytes())
+                            .map_err(|error| format!("{}: {error}", path.display()))?;
+                        written += 1;
+                    }
+                    Ok(written)
+                })
+            })
+            .collect::<Vec<_>>();
+        totals = handles
+            .into_iter()
+            .map(|worker| match worker.join() {
+                Ok(result) => result,
+                Err(_) => Err("a page writer stopped".to_string()),
+            })
+            .collect();
+    });
+    totals
+        .into_iter()
+        .collect::<Result<Vec<_>, String>>()
+        .map(|counts| counts.iter().sum())
 }
 
 impl Site<'_> {
@@ -643,6 +790,24 @@ impl Site<'_> {
             let from = here.join("assets").join(name);
             let bytes =
                 std::fs::read(&from).map_err(|error| format!("{}: {error}", from.display()))?;
+            // The stylesheet is the only thing that names the font, so the font's version
+            // goes into the text of it rather than beside the file: a reader that holds the
+            // stylesheet holds the font it points at, and `_headers` can then cache both of
+            // them forever on the same grounds.
+            let bytes = if name == "site.css" {
+                String::from_utf8(bytes)
+                    .map_err(|_| "assets/site.css is not UTF-8".to_owned())?
+                    .replace(
+                        "url(\"fa-solid-900.woff2\")",
+                        &format!(
+                            "url(\"fa-solid-900.woff2?v={}\")",
+                            page::SHELL_VERSION.as_str()
+                        ),
+                    )
+                    .into_bytes()
+            } else {
+                bytes
+            };
             let path = out.join("assets").join(name);
             self.file(&path, &bytes)?;
         }
@@ -693,8 +858,8 @@ fn short_hash(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// What a payload would weigh compressed, which is what a visitor downloads.
-fn gzip_len(bytes: &[u8]) -> usize {
+/// The gzip form of a payload, the one every browser accepts.
+fn gzip_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
     use flate2::Compression;
     use flate2::write::GzEncoder;
     use std::io::Write as _;
@@ -702,6 +867,23 @@ fn gzip_len(bytes: &[u8]) -> usize {
     encoder
         .write_all(bytes)
         .and_then(|_| encoder.finish())
+        .map_err(|error| format!("could not gzip {error}"))
+}
+
+/// The Brotli form of a payload, which is what a browser asks for when it can take it.
+fn brotli_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::Write as _;
+    let mut encoder = brotli::CompressorWriter::new(Vec::new(), 4096, 11, 24);
+    encoder
+        .write_all(bytes)
+        .map_err(|error| format!("could not brotli {error}"))?;
+    // `into_inner` flushes the stream, so what comes back is a whole file.
+    Ok(encoder.into_inner())
+}
+
+/// What a payload would weigh compressed, which is what a visitor downloads.
+fn gzip_len(bytes: &[u8]) -> usize {
+    gzip_bytes(bytes)
         .map(|compressed| compressed.len())
         .unwrap_or_default()
 }
@@ -997,9 +1179,13 @@ mod tests {
             shown: 0,
             apps_bytes: 0,
             apps_gzip: 0,
+            apps_brotli: 0,
+            compress_ms: 0,
+            pages_ms: 0,
             index_bytes: 0,
             pages: 0,
             files: 0,
+            write_ms: 0,
             scan: Scan {
                 rows: 0,
                 project_ms: 0,

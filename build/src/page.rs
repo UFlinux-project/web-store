@@ -10,16 +10,33 @@ use shared::{Tile, esc};
 use crate::hubs::Rich;
 use crate::shelves::Shelf;
 
-// Update asset URLs when the shell changes so cached CSS and JS match new pages.
-static SHELL_VERSION: LazyLock<String> = LazyLock::new(|| {
-    crate::short_hash(
-        &[
-            include_bytes!("../../assets/site.css").as_slice(),
-            include_bytes!("../../assets/store.js").as_slice(),
-            include_bytes!("../../site/src/lib.rs").as_slice(),
-        ]
-        .concat(),
-    )
+/// The picture a shared link to any page of this store shows: the same one uflinux.org and
+/// the documentation point at. `noindex` keeps a page out of a search index; it does nothing
+/// about a person sending the link to a friend, and a shared link with no picture is a shared
+/// link that renders as a bare line of text.
+const SOCIAL_IMAGE: &str = "https://uflinux.org/assets/og-image.jpg";
+
+/// The version every content-versioned asset in the shell is asked for by.
+///
+/// A hash of the bytes of each of them, read from the tree the same way the copy step reads
+/// them: the stylesheet and the loader, the font the stylesheet points at, and the module and
+/// the WebAssembly the loader loads. Reading the two build outputs rather than the Rust that
+/// compiles to them is deliberate — a `wasm-pack` or `wasm-bindgen` bump changes the module
+/// without changing a line of this repository's Rust, and a cached copy of the old one under
+/// an `immutable` rule would then be a copy nobody ever asks to leave.
+pub(crate) static SHELL_VERSION: LazyLock<String> = LazyLock::new(|| {
+    let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut bytes = Vec::new();
+    for path in [
+        "assets/site.css",
+        "assets/store.js",
+        "assets/fa-solid-900.woff2",
+        "site/pkg/web_store.js",
+        "site/pkg/web_store_bg.wasm",
+    ] {
+        bytes.extend_from_slice(&std::fs::read(tree.join(path)).unwrap_or_default());
+    }
+    crate::short_hash(&bytes)
 });
 
 pub struct Page<'a> {
@@ -65,7 +82,15 @@ impl Page<'_> {
         }
     }
 
-    fn document(&self, title: &str, body: &str, state: Option<&str>) -> String {
+    /// The store's own sentence about itself, on every page that has no better one to say.
+    fn tagline(&self) -> &'static str {
+        self.locale.text(
+            "Find your next app for UFlinux.",
+            "Najděte další aplikaci pro UFlinux.",
+        )
+    }
+
+    fn document(&self, title: &str, description: &str, body: &str, state: Option<&str>) -> String {
         let tr = |en, cs| self.locale.text(en, cs);
         let prefix = self.locale.prefix();
         let home = self.home();
@@ -183,6 +208,11 @@ impl Page<'_> {
 <meta name=theme-color content="#181818"><meta name=color-scheme content=dark>
 <meta name=robots content="noindex,nofollow">
 <title>{title} · UFlinux</title>
+<meta property=og:type content=website><meta property=og:site_name content=UFlinux>
+<meta property=og:title content="{title}"><meta property=og:description content="{description}">
+<meta property=og:image content="{social_image}">
+<meta property=og:image:width content=1200><meta property=og:image:height content=630>
+<meta name=twitter:card content=summary_large_image><meta name=twitter:image content="{social_image}">
 <link rel=icon href="{assets}assets/favicon.svg" type="image/svg+xml">
 <style>{critical}</style>
 <link rel=stylesheet href="{assets}assets/site.css?v={shell_version}">
@@ -227,6 +257,8 @@ impl Page<'_> {
 </footer>
 </body></html>"##,
             title = esc(title),
+            description = esc(description),
+            social_image = SOCIAL_IMAGE,
             lang = self.locale.code(),
             critical = include_str!("../../assets/critical.css").trim(),
             skip = tr("Skip to content", "Přejít k obsahu"),
@@ -289,6 +321,9 @@ impl Page<'_> {
             .map(|row| row.card_html_at(root))
             .collect::<Vec<_>>()
             .join("\n");
+        // The store's own sentence about itself, and the description a shared link of any
+        // listing page carries: what the page says under its heading is what it is.
+        let intro = self.tagline();
         let body = format!(
             r#"
 <section id=shelves{discover_hidden}>
@@ -310,10 +345,6 @@ impl Page<'_> {
             discover_hidden = if discover { "" } else { " hidden" },
             catalogue_hidden = if discover { " hidden" } else { "" },
             heading = tr("Discover", "Objevujte"),
-            intro = tr(
-                "Find your next app for UFlinux.",
-                "Najděte další aplikaci pro UFlinux."
-            ),
             level = if discover { 2 } else { 1 },
             list_title = esc(if discover {
                 tr("Search results", "Výsledky hledání")
@@ -333,6 +364,7 @@ impl Page<'_> {
             } else {
                 &title
             },
+            intro,
             &body,
             Some(state),
         )
@@ -351,19 +383,27 @@ impl Page<'_> {
         let mut picks = shelf.rows.iter().filter_map(|index| rows.get(*index));
         let mut features = String::new();
         for (index, row) in picks.by_ref().take(3).enumerate() {
-            let screenshot = rich.get(&row.id).and_then(|item| {
-                item.featured_preview
-                    .as_deref()
-                    .or_else(|| item.screenshots.first().map(String::as_str))
-            });
             let fallback = app_icon(row);
-            let artwork = screenshot.map_or_else(
-                || fallback.clone(),
-                |url| format!(
-                    r#"<span class=feature-fallback>{fallback}</span><img class=feature-image src="{}" alt="" decoding=async referrerpolicy=no-referrer>"#,
-                    esc(url)
-                )
-            );
+            let artwork = rich
+                .get(&row.id)
+                .and_then(|item| item.featured_preview.as_ref())
+                .map_or_else(
+                    || fallback.clone(),
+                    |picture| {
+                        // The hub's own numbers, so the card holds the room the picture will
+                        // take and the page does not jump when it lands. A hub that published
+                        // no size gets no attribute rather than a guessed one.
+                        let room = if picture.width > 0 && picture.height > 0 {
+                            format!(" width={} height={}", picture.width, picture.height)
+                        } else {
+                            String::new()
+                        };
+                        format!(
+                            r#"<span class=feature-fallback>{fallback}</span><img class=feature-image src="{}" alt=""{room} loading=lazy decoding=async referrerpolicy=no-referrer>"#,
+                            esc(&picture.url)
+                        )
+                    },
+                );
             features.push_str(&format!(r#"<a class="feature feature-{index}" href="{path}" hx-get="{path}" hx-trigger=none hx-preload=mouseover><span class=feature-art>{artwork}</span><span class=feature-copy>{fallback}<span class=feature-text><strong>{}</strong><span>{}</span></span></span></a>"#,
                 esc(&row.name), esc(&row.summary), path = page_path(&row.id)));
         }
@@ -477,7 +517,7 @@ impl Page<'_> {
             download = tr("Install", "Nainstalovat"),
             about = tr("About this app", "O aplikaci"),
         );
-        self.document(&row.name, &body, None)
+        self.document(&row.name, &row.summary, &body, None)
     }
 
     pub fn languages(&self) -> String {
@@ -527,15 +567,18 @@ impl Page<'_> {
             back = tr("Back to the page", "Zpět na stránku"),
             one = tr("1 language", "1 jazyk"),
             results = tr("{count} languages", "Počet jazyků: {count}"),
-            empty = tr("No languages found.", "Nenašli jsme žádný odpovídající jazyk."),
+            empty = tr(
+                "No languages found.",
+                "Nenašli jsme žádný odpovídající jazyk."
+            ),
         );
-        self.document(title, &body, None)
+        self.document(title, self.tagline(), &body, None)
     }
 
     pub fn not_found(&self) -> String {
         let title = self.locale.text("Page not found", "Stránka nenalezena");
         let link = self.locale.text("Return to Discover", "Zpět na úvod");
-        self.document(title, &format!("<header class=page-heading><h1>{title}</h1><a class=secondary href=\"{}\">{link}</a></header>", self.home()), None)
+        self.document(title, self.tagline(), &format!("<header class=page-heading><h1>{title}</h1><a class=secondary href=\"{}\">{link}</a></header>", self.home()), None)
     }
 }
 
@@ -563,5 +606,131 @@ fn category_icon(id: &str) -> &'static str {
         "Science" => "science",
         "Settings" | "System" | "Utility" | "Utilities" => "gear",
         _ => "categories",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hubs::Preview;
+    use crate::shelves::Shelf;
+    use shared::index::Row;
+    use std::collections::BTreeMap;
+    use ufstore_catalog::EntryKind;
+
+    const EMPTY: &[Filter] = &[];
+
+    fn page() -> Page<'static> {
+        Page {
+            locale: Locale::En,
+            depth: 0,
+            route: "",
+            filters: EMPTY,
+        }
+    }
+
+    /// An application with a hub's picture and, optionally, a hub's icon.
+    fn row(icon: Option<&str>) -> Row {
+        let mut row = Row::stub(
+            "GIMP",
+            "Edit images",
+            EntryKind::Application,
+            None,
+            String::new(),
+        );
+        row.id = shared::catalogue_key("org.gimp.GIMP");
+        row.icon = icon.map(str::to_owned);
+        row
+    }
+
+    fn shelf() -> Shelf {
+        Shelf {
+            id: "hand".to_owned(),
+            rows: vec![0],
+        }
+    }
+
+    fn hub(picture: Preview) -> BTreeMap<String, Rich> {
+        let mut rich = Rich::default();
+        rich.id = shared::catalogue_key("org.gimp.GIMP");
+        rich.featured_preview = Some(picture);
+        BTreeMap::from([(rich.id.clone(), rich)])
+    }
+
+    fn artwork(features: &str) -> String {
+        let art = features
+            .split(r#"<span class=feature-art>"#)
+            .nth(1)
+            .and_then(|rest| rest.split(r#"</span><span class=feature-copy>"#).next())
+            .unwrap_or_else(|| panic!("no feature art in {features}"));
+        art.to_owned()
+    }
+
+    #[test]
+    fn a_feature_card_asks_for_the_hubs_own_copy_and_names_the_room_it_will_take() {
+        let features = page().features(
+            &[shelf()],
+            &[row(None)],
+            &hub(Preview {
+                url: "https://dl.flathub.org/media/a/screenshot.png".to_owned(),
+                width: 752,
+                height: 423,
+            }),
+        );
+        assert_eq!(
+            artwork(&features),
+            concat!(
+                r#"<span class=feature-fallback><span class="icon letters" aria-hidden="true">GI</span></span>"#,
+                r#"<img class=feature-image src="https://dl.flathub.org/media/a/screenshot.png" alt="" width=752 height=423"#,
+                " loading=lazy decoding=async referrerpolicy=no-referrer>",
+            )
+        );
+    }
+
+    #[test]
+    fn a_hub_that_published_no_size_gets_no_attribute_rather_than_a_guess() {
+        let features = page().features(
+            &[shelf()],
+            &[row(None)],
+            &hub(Preview {
+                url: "https://flatpark.org/screenshots/a.png".to_owned(),
+                ..Default::default()
+            }),
+        );
+        let image = artwork(&features);
+        assert!(!image.contains("width="), "{image}");
+        assert!(image.contains("loading=lazy"), "{image}");
+    }
+
+    #[test]
+    fn a_card_with_no_picture_at_all_leaves_the_hub_out() {
+        let features = page().features(&[shelf()], &[row(None)], &BTreeMap::new());
+        assert!(!features.contains("feature-image"));
+        assert!(features.contains(r#"class="icon letters""#));
+    }
+
+    #[test]
+    fn a_tile_that_loads_a_picture_also_states_the_monogram_behind_it() {
+        let tile = app_icon(&row(Some("https://dl.flathub.org/media/a/icon.png")));
+        assert!(
+            tile.contains(r#"<span class="icon-fallback">GI</span>"#),
+            "{tile}"
+        );
+        assert!(tile.contains("width=\"48\" height=\"48\""), "{tile}");
+    }
+
+    #[test]
+    fn a_shared_link_to_any_page_carries_a_picture_and_still_asks_not_to_be_indexed() {
+        let page = page().not_found();
+        assert!(page.contains(r#"<meta name=robots content="noindex,nofollow">"#));
+        assert!(
+            page.contains(r#"<meta property=og:title content="Page not found">"#),
+            "{page}"
+        );
+        assert!(
+            page.contains(r#"content="https://uflinux.org/assets/og-image.jpg""#),
+            "{page}"
+        );
+        assert!(page.contains(r#"<meta name=twitter:card content=summary_large_image>"#));
     }
 }

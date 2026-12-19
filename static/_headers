@@ -7,16 +7,50 @@
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.1/htmx.min.js https://cdnjs.cloudflare.com/ajax/libs/htmx/4.0.1/ext/hx-preload.min.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' https://dl.flathub.org https://flatpark.org; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Cache-Control: public, max-age=600, must-revalidate
 
-# The catalogue is named after its own bytes, so a browser that holds it can hold
-# it forever: a rebuild cannot reuse a name for different data.
-/assets/*.bin
-  Cache-Control: public, max-age=31536000, immutable
+# Pages applies every rule a URL matches and joins a header it sees twice, so a
+# `Cache-Control` set by a broad rule and again by a narrow one arrives as two
+# `max-age`s and a cache picks one. Every rule below that means a different lifetime
+# than the one above therefore detaches it first, and the narrower rules are written
+# after the broader ones they correct.
 
+# Everything under here is a day old at worst, which is what a file with a plain name
+# can honestly claim.
 /assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=86400
 
+# The catalogue is named after its own bytes and written in each encoding a browser may
+# ask for, so a browser that holds one can hold it forever: a rebuild cannot reuse a
+# name for different data, and the two facts together are what `immutable` means.
+/assets/*.bin*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# The same claim, made the same way: each of these is asked for with `?v=` set to a hash
+# of its own bytes plus the bytes of everything it loads, so a new build cannot be
+# served from an old copy and an old build cannot ask for a new one.
+/assets/site.css
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+/assets/store.js
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+/assets/web_store.js
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+/assets/web_store_bg.wasm
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+/assets/fa-solid-900.woff2
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# Written by the build, which is also what rewrites them: five minutes is how long a
+# reader may see a shelf the last deploy has already changed.
 /data/state.json
+  ! Cache-Control
   Cache-Control: public, max-age=300
 
 /data/catalog.sha256
+  ! Cache-Control
   Cache-Control: public, max-age=60

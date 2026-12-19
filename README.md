@@ -36,6 +36,7 @@ npm ci
 npm test          # cargo test, then a build, then the module against the page
 npm run build     # wasm-pack, then site-build into dist/
 npm run serve     # http://localhost:8080
+npm run clean     # dist/ and the wasm-pack output
 ```
 
 The build needs HTTPS access to Alpine's `main`, `community` and `uflinux` indexes for
@@ -51,8 +52,8 @@ catalogue: 32359 entries - 3885 applications, 4238 system tools, 24236 component
   apk:uflinux-apps: 47 rows
   flatpak:flathub: 3,262 rows
   flatpak:flatpark: 357 rows
-assets: applications 4105 KB (1376 KB gzipped)
-pages: 3885 application pages, 7938 files in the deploy
+assets: applications 5151 KB (1651 KB gzipped, 1205 KB Brotli in 14159 ms)
+pages: 3939 application pages, 8054 files in the deploy, written in 14436 ms (detail pages 156 ms)
 index.html: 32 KB
 projection of 32359 rows: 320 ms
 search over 32359 rows: one word 4 ms, two words 1 ms, no match 1 ms
@@ -66,6 +67,15 @@ budget nobody measured is a number somebody typed. The timings are not a budget 
 are the reason the search lives in the browser: a scan of every row costs a few
 milliseconds, so there is no index to build, no index to keep fresh, and nothing to
 invalidate when the catalogue changes.
+
+The two timings in the `assets:` and `pages:` lines are what this generator itself costs; everything
+else in a run is a round trip to somebody else's server. The detail pages are written by one worker
+per core (`write_application_pages`): both locales' ~7,900 pages cost 156 ms on thirty-two cores and
+1,093 ms pinned to one, and the directory they all land in is made once instead of once per page.
+What is left of the write phase is the catalogue's own encodings, and 14.2 s of that is Brotli at
+quality 11 — measured by this binary over today's catalogue, quality 10 would cost 7.4 s and write
+49 KB more, quality 9 1.1 s and 119 KB more. The build has twenty minutes and the reader has one
+connection, so the seconds stay where they are cheap and the run prints what they were.
 
 ## What the site is made of
 

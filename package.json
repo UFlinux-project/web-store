@@ -9,7 +9,8 @@
     "build": "sh scripts/build.sh",
     "serve": "python3 scripts/serve.py",
     "smoke": "node scripts/smoke.mjs",
-    "test": "cargo test --workspace --exclude uflinux-web-store && npm run build && npm run smoke"
+    "clean": "rm -rf dist site/pkg",
+    "test": "cargo test --workspace && npm run build && npm run smoke"
   },
   "devDependencies": {
     "wasm-pack": "0.15.1"

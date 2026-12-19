@@ -21,7 +21,7 @@
 //! languages, and release histories. A reader that walks the elements it knows and
 //! ignores the rest costs a few hundred lines and no dependencies.
 
-use crate::hubs::Rich;
+use crate::hubs::{Preview, Rich};
 
 /// The component types a person would call an application.
 ///
@@ -254,7 +254,7 @@ fn component(body: &str) -> Option<Rich> {
                 found.featured_preview = children(element.inner)
                     .into_iter()
                     .filter(|item| item.name == "screenshot")
-                    .find_map(|item| screenshot(item.inner, true));
+                    .find_map(|item| screenshot(item.inner));
             }
             _ => {}
         }
@@ -295,17 +295,27 @@ fn screenshots_in(inner: &str) -> Vec<String> {
         if element.name != "screenshot" || picked.len() >= 3 {
             continue;
         }
-        if let Some(url) = screenshot(element.inner, false) {
-            picked.push(url);
+        if let Some(picture) = screenshot(element.inner) {
+            picked.push(picture.url);
         }
     }
     picked
 }
 
-/// Use the largest published image for Discover and a smaller thumbnail for the detail gallery.
-fn screenshot(inner: &str, featured: bool) -> Option<String> {
-    let mut best: Option<(u32, String)> = None;
-    let mut fallback: Option<(u32, String)> = None;
+/// The frame every picture this site draws a screenshot into is at least that wide: the
+/// widest feature card and the detail page's gallery are both under 700 px.
+const FRAME: u32 = 600;
+
+/// The one variant of a screenshot to ask a reader to download.
+///
+/// A hub publishes the same picture at several sizes. The smallest that still fills the
+/// frame is the one that reads sharply and costs the least: Flathub's largest variant of a
+/// popular application is a two-megabyte PNG of a window nobody can read at that size, and
+/// the card it lands on is 700 px across. A hub that publishes nothing that wide gets its
+/// largest, since a small picture is still the application's own.
+fn screenshot(inner: &str) -> Option<Preview> {
+    let mut sharp: Option<Preview> = None;
+    let mut largest: Option<Preview> = None;
     for element in children(inner) {
         if element.name != "image" {
             continue;
@@ -314,26 +324,28 @@ fn screenshot(inner: &str, featured: bool) -> Option<String> {
         if !crate::hubs::on_the_hub(url) {
             continue;
         }
-        let width = element
-            .attribute("width")
-            .and_then(|wide| wide.parse().ok())
-            .unwrap_or(0);
-        let url = url.to_string();
-        if width >= 600 {
-            if best.as_ref().is_none_or(|(wide, _)| {
-                if featured {
-                    width > *wide
-                } else {
-                    width < *wide
-                }
-            }) {
-                best = Some((width, url));
-            }
-        } else if fallback.as_ref().is_none_or(|(wide, _)| width > *wide) {
-            fallback = Some((width, url));
+        let picture = Preview {
+            url: url.to_string(),
+            width: element
+                .attribute("width")
+                .and_then(|wide| wide.parse().ok())
+                .unwrap_or(0),
+            height: element
+                .attribute("height")
+                .and_then(|tall| tall.parse().ok())
+                .unwrap_or(0),
+        };
+        if largest
+            .as_ref()
+            .is_none_or(|wide| picture.width > wide.width)
+        {
+            largest = Some(picture.clone());
+        }
+        if picture.width >= FRAME && sharp.as_ref().is_none_or(|wide| picture.width < wide.width) {
+            sharp = Some(picture);
         }
     }
-    best.or(fallback).map(|(_, url)| url)
+    sharp.or(largest)
 }
 
 /// The text of every child of a wrapper element with the given name.
@@ -398,6 +410,7 @@ mod tests {
     <screenshots>
       <screenshot type="default">
         <image width="1280" height="720">https://dl.flathub.org/media/a/screenshot-1280.png</image>
+        <image type="thumbnail" width="752" height="423">https://dl.flathub.org/media/a/screenshot-752.png</image>
         <image width="400" height="225">https://dl.flathub.org/media/a/screenshot-400.png</image>
       </screenshot>
     </screenshots>
@@ -522,8 +535,46 @@ mod tests {
         let found = applications_in(FILE);
         assert_eq!(
             gimp(&found).screenshots,
-            vec!["https://dl.flathub.org/media/a/screenshot-1280.png"],
-            "the smallest copy at least 600 px wide"
+            vec!["https://dl.flathub.org/media/a/screenshot-752.png"],
+            "the smallest copy at least 600 px wide, not the 1280 px original"
+        );
+    }
+
+    #[test]
+    fn the_feature_preview_carries_the_size_the_hub_published_beside_it() {
+        let found = applications_in(FILE);
+        assert_eq!(
+            gimp(&found).featured_preview,
+            Some(Preview {
+                url: "https://dl.flathub.org/media/a/screenshot-752.png".to_string(),
+                width: 752,
+                height: 423,
+            }),
+            "the card asks for the thumbnail and is told its shape in the same breath"
+        );
+    }
+
+    #[test]
+    fn a_hub_publishing_only_a_small_picture_still_gets_it() {
+        let xml = FILE.replace(
+            r#"<image width="1280" height="720">https://dl.flathub.org/media/a/screenshot-1280.png</image>
+        <image type="thumbnail" width="752" height="423">https://dl.flathub.org/media/a/screenshot-752.png</image>
+        <image width="400" height="225">https://dl.flathub.org/media/a/screenshot-400.png</image>"#,
+            r#"<image width="400" height="225">https://dl.flathub.org/media/a/screenshot-400.png</image>
+        <image width="224" height="126">https://dl.flathub.org/media/a/screenshot-224.png</image>"#,
+        );
+        assert_eq!(
+            applications_in(&xml)
+                .iter()
+                .find(|rich| rich.id == "org.gimp.GIMP")
+                .and_then(|rich| rich.featured_preview.as_ref())
+                .map(|picture| (picture.url.as_str(), picture.width, picture.height)),
+            Some((
+                "https://dl.flathub.org/media/a/screenshot-400.png",
+                400,
+                225
+            )),
+            "nothing reaches the frame, so the largest is the best there is"
         );
     }
 

@@ -26,3 +26,7 @@ sha2 = "0.10"
 # Only to report what an asset would weigh compressed, which is what a visitor
 # actually downloads. Pure Rust, and already in the tree through `ufstore-apk`.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# The catalogue is written precompressed as well as gzip: Cloudflare Pages serves an
+# `application/octet-stream` body as it is, so the bytes the build writes are the bytes a
+# visitor downloads, and Brotli is what every browser in 2026 asks for first.
+brotli = { version = "7", default-features = false, features = ["std"] }

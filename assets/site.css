@@ -293,9 +293,12 @@ main { min-width: 0; }
   .site-footer nav { margin-left: 0; }
 }
 
-.feature-art:has(.feature-image:not([hidden])) > .feature-fallback { display: none; }
-.icon[data-monogram]:not(:has(img:not([hidden])))::before { content: attr(data-monogram); }
-.screenshots:not(:has(img:not([hidden]))) { display: none; }
+/* Three kinds of artwork and one rule each, all of them stated as "while the picture is in
+   the document, its fallback is not": `store.js` takes the picture out when it fails to
+   load, and what was behind it is a real element, not a shape a stylesheet invents. */
+.feature-art:has(.feature-image) > .feature-fallback,
+.icon:has(img) > .icon-fallback { display: none; }
+.screenshots:not(:has(img)) { display: none; }
 
 .store-layout.language-picker-layout { display: block; }
 .language-picker-layout .sidebar { display: none; }

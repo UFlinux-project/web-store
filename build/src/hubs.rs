@@ -64,6 +64,19 @@ pub struct Hub {
     page_base: &'static str,
 }
 
+/// One picture a hub published, with the size the hub published beside it.
+///
+/// The dimensions travel with the URL because the page needs them before the bytes do: an
+/// `<img>` that names its own width and height reserves its room, so a slow hub redraws
+/// nothing around it. Zero means the hub said nothing, and the page then leaves the
+/// attribute out rather than invent a shape.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Preview {
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// What a hub says about one application.
 ///
 /// Held beside the catalogue rather than inside it: the catalogue's binary format is
@@ -83,7 +96,8 @@ pub struct Rich {
     pub developer: Option<String>,
     pub icon: Option<String>,
     pub screenshots: Vec<String>,
-    pub featured_preview: Option<String>,
+    /// The picture the home page's feature card shows, at the size the hub published it.
+    pub featured_preview: Option<Preview>,
     pub runtime: Option<String>,
 }
 
@@ -650,7 +664,14 @@ fn flatpark_document(id: &str, text: &str) -> Option<Rich> {
             .map(str::to_owned)
             .or_else(|| detail_text("Developer")),
         icon,
-        screenshots,
+        screenshots: screenshots.clone(),
+        // FlatPark's page carries the picture and says nothing about its size, so the card
+        // that shows it leaves the room unreserved rather than inventing a shape.
+        featured_preview: screenshots.first().cloned().map(|url| Preview {
+            url,
+            width: 0,
+            height: 0,
+        }),
         runtime: detail("Runtime")
             .and_then(|value| value.attr("title").map(str::to_owned))
             .or_else(|| detail_text("Runtime")),

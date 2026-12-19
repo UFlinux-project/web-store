@@ -38,10 +38,10 @@ jobs:
       catalog: ${{ steps.summarise.outputs.catalog }}
       date: ${{ steps.summarise.outputs.date }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # `rust-toolchain.toml` asks for the wasm32 target, so rustup installs it on the
       # first cargo command and there is no step to name it.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -49,7 +49,10 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p uflinux-web-store --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo test --workspace --exclude uflinux-web-store
+      # Every crate, the browser module included: it holds no host test, but building it
+      # here is what says the two readers of `shared` still agree. What the module does is
+      # checked against the built page by `smoke.mjs`, below.
+      - run: cargo test --workspace
       # The same command Cloudflare's builder runs, so a green job here means a green
       # build there: one script, two readers.
       - run: npm run build

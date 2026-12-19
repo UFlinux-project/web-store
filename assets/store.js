@@ -1,11 +1,17 @@
 const artwork = ".icon img, .feature-image, .shots img";
+// A picture that will not arrive is taken out of the document, not hidden in place. What was
+// behind it — the tile's monogram, a feature card's icon, the whole screenshot strip once its
+// last picture is gone — is an element the page emitted, and the stylesheet uncovers it the
+// moment the picture leaves. Hiding instead would leave the cell empty and the fallback
+// waiting for a selector nobody can see in the markup.
+const drop = (image) => image.remove();
 document.addEventListener("error", (event) => {
   if (event.target instanceof HTMLImageElement && event.target.matches(artwork)) {
-    event.target.hidden = true;
+    drop(event.target);
   }
 }, true);
 for (const image of document.querySelectorAll(artwork)) {
-  if (image.complete && !image.naturalWidth) image.hidden = true;
+  if (image.complete && !image.naturalWidth) drop(image);
 }
 
 const categories = document.querySelector(".categories");

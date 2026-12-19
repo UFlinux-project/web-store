@@ -141,10 +141,17 @@ impl Tile<'_> {
     }
 
     /// Keep a monogram available when a remote icon fails to load.
+    ///
+    /// The monogram is an element, not a pseudo-element keyed off an attribute: the card's
+    /// own grid cell has to be filled by something the page states, and a fallback that only
+    /// exists while a stylesheet's `:has()` matches is a fallback the markup cannot show on
+    /// its own. The stylesheet hides it while the picture is there, exactly as it hides a
+    /// feature card's `feature-fallback`.
     pub fn html_with_fallback(&self, letters: &str) -> String {
         match self {
             Self::Remote(url) => format!(
-                "<span class=\"icon\" aria-hidden=\"true\" data-monogram=\"{}\"><img src=\"{}\" loading=\"lazy\" \
+                "<span class=\"icon\" aria-hidden=\"true\"><span class=\"icon-fallback\">{}</span>\
+                 <img src=\"{}\" loading=\"lazy\" \
                  decoding=\"async\" referrerpolicy=\"no-referrer\" width=\"48\" height=\"48\" \
                  alt=\"\"></span>",
                 esc(letters),

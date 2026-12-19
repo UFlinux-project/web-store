@@ -13,7 +13,7 @@
 // to be: it answers "does the module start and draw", and nothing else.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const dist = resolve(import.meta.dirname, "..", "dist");
@@ -41,6 +41,51 @@ if (!pagePath) {
   assert.match(policies, /font-src 'self' https:\/\/fonts\.gstatic\.com/);
   assert.match(policies, /style-src [^;]*https:\/\/fonts\.googleapis\.com/);
   assert.match(policies, /img-src [^;]*https:\/\/flatpark\.org/);
+  // Pages applies every rule a URL matches and joins a header two rules set, so a rule
+  // that means a different lifetime than `/*` has to detach that rule's value first, or
+  // the response arrives with two `max-age`s and a cache picks one of them.
+  for (const block of policies.split("\n\n")) {
+    if (/max-age=/.test(block) && !block.startsWith("/*")) {
+      assert.match(block, /(^|\n)\/[^\n]*\n {2}! Cache-Control\n {2}Cache-Control: /);
+    }
+  }
+  // The catalogue ships in the two encodings a browser asks for, each smaller than the
+  // plain file, because Pages hands `application/octet-stream` out as it is written.
+  const catalogue = resolve(assets, binaries[0]);
+  for (const suffix of [".br", ".gz"]) {
+    const packed = resolve(assets, `${binaries[0]}${suffix}`);
+    assert.ok(existsSync(packed), `${binaries[0]}${suffix} is not in the deploy`);
+    assert.ok(statSync(packed).size < statSync(catalogue).size, `${suffix} is not smaller`);
+  }
+  // Artwork says how big it is before its bytes arrive, and the page says what stands in
+  // for it when they never do: a picture that fails is taken out of the document, so an
+  // empty cell is a fallback the markup never stated.
+  const front = readFileSync(resolve(dist, "index.html"), "utf8");
+  const pictures = front.match(/<img class=feature-image[^>]*>/g) ?? [];
+  assert.ok(pictures.length > 0, "the home page shows no screenshot at all");
+  for (const picture of pictures) {
+    assert.match(picture, / width=\d+ height=\d+ /, picture);
+    assert.match(picture, / loading=lazy /, picture);
+  }
+  assert.doesNotMatch(front, /_orig\.png/, "a feature card loads a hub's largest copy");
+  const tiles = front.match(/<span class="icon" aria-hidden="true">/g) ?? [];
+  assert.ok(tiles.length > 0, "the home page shows no remote icon at all");
+  assert.equal(
+    front.match(/<span class="icon" aria-hidden="true"><span class="icon-fallback">/g).length,
+    tiles.length,
+    "a tile loads a picture without stating the monogram behind it",
+  );
+  assert.match(readFileSync(resolve(assets, "store.js"), "utf8"), /\.remove\(\)/);
+  assert.match(
+    readFileSync(resolve(assets, "site.css"), "utf8"),
+    /\.icon:has\(img\) > \.icon-fallback/,
+    "nothing uncovers a tile's monogram once its picture is gone",
+  );
+  assert.match(
+    readFileSync(resolve(assets, "site.css"), "utf8"),
+    /\.screenshots:not\(:has\(img\)\)/,
+    "an empty screenshot strip is left as a gap",
+  );
   const anicraft = readFileSync(resolve(dist, "app/ai.storyteller.anicraft.html"), "utf8");
   assert.match(anicraft, /https:\/\/flatpark\.org\/icons\/ai\.storyteller\.anicraft\./);
   assert.match(anicraft, /https:\/\/flatpark\.org\/screenshots\/ai\.storyteller\.anicraft-/);
@@ -54,8 +99,16 @@ if (!pagePath) {
     const discover = home.match(/<section id=shelves>.*?<\/section>/s)?.[0] ?? "";
     assert.ok(discover.includes(`class=site-switch href="https://pkgs.uflinux.org/${prefix}"`));
     const featured = home.match(/<section class=featured\b.*?<\/section>/s)?.[0] ?? "";
+    // Which picks survived this build is a question for the catalogue this build wrote. A
+    // detail page left in dist by an earlier build answers a different question: the build
+    // does not clean dist, so a page file can outlive the hub feed that produced it, and a
+    // hub whose summary fetch failed publishes one app fewer than the shelf names.
+    const manifest = JSON.parse(home.match(/<script type=application\/json id=store-data>([^<]*)</)[1]);
+    const catalogue = readFileSync(resolve(dist, prefix, manifest.apps));
     const expected = picks.map((id) => `app/${id.toLowerCase()}`)
-      .filter((path) => existsSync(resolve(dist, prefix, `${path}.html`)));
+      .filter((path) => catalogue.includes(path.slice("app/".length)));
+    assert.ok(expected.length >= Math.ceil(picks.length * 0.8),
+      `only ${expected.length} of ${picks.length} hand-picked apps are in the catalogue this build wrote`);
     if (expected.length >= 4) {
       const shown = [...featured.matchAll(/href="(?:\.\/)?(app\/[^"]+)"/g)].map((match) => match[1]);
       assert.deepEqual(shown, expected);
