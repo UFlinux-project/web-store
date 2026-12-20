@@ -60,6 +60,10 @@ pub struct Row {
     pub category: Option<String>,
     /// Whether the entry has more than its summary to say.
     pub described: bool,
+    pub(crate) text: SearchText,
+}
+
+pub(crate) struct SearchText {
     /// The folded words, in three runs of `" word "` introduced by [`IN_NAME`],
     /// [`IN_TERMS`] and [`IN_SUMMARY`]. One allocation per row rather than three
     /// vectors of small strings, because at 28,663 rows the difference is tens of
@@ -72,7 +76,7 @@ pub struct Row {
     bounds: [u32; 6],
 }
 
-impl Row {
+impl SearchText {
     /// One of the three word runs.
     fn run(&self, field: char) -> &str {
         let which = match field {
@@ -122,7 +126,9 @@ impl Row {
     pub(crate) fn phrase_in_name(&self, phrase: &str) -> bool {
         self.run(IN_NAME).contains(phrase)
     }
+}
 
+impl Row {
     /// The row as a list line. The same function writes the static HTML and the
     /// rows a search draws, so the two cannot look different.
     pub fn html(&self) -> String {
@@ -235,23 +241,7 @@ impl Rows {
             let Some(offer) = entry.preferred(&priority, None) else {
                 continue;
             };
-            let name_words = words(&entry.name);
-            let summary_words = words(&entry.summary);
-            let mut terms: Vec<String> = name_words.clone();
-            terms.extend(summary_words.iter().cloned());
-            terms.extend(words(entry.id.as_str()));
-            terms.extend(words(&offer.package));
-            terms.extend(entry.commands.iter().flat_map(|command| words(command)));
-            terms.extend(entry.keywords.iter().flat_map(|keyword| words(keyword)));
-            terms.extend(entry.categories.iter().flat_map(|c| words(c)));
-            terms.sort();
-            terms.dedup();
-
-            let mut run = String::new();
-            let (name_start, name_end) = push_run(&mut run, IN_NAME, &name_words);
-            let (terms_start, terms_end) = push_run(&mut run, IN_TERMS, &terms);
-            let (summary_start, summary_end) = push_run(&mut run, IN_SUMMARY, &summary_words);
-
+            let text = search_text(&entry, &offer.package);
             let icon = match tile(&entry.name, &entry.icons) {
                 Tile::Remote(url) => Some(url.to_string()),
                 Tile::Letters(_) => None,
@@ -284,15 +274,7 @@ impl Rows {
                 icon,
                 category: entry.categories.first().cloned(),
                 described: entry.description.is_some(),
-                bounds: [
-                    name_start,
-                    name_end,
-                    terms_start,
-                    terms_end,
-                    summary_start,
-                    summary_end,
-                ],
-                words: run,
+                text,
             });
         }
         Self {
@@ -356,8 +338,10 @@ impl Row {
             letters: crate::monogram(name),
             category: category.map(str::to_string),
             described: false,
-            bounds: bounds_of(&words),
-            words,
+            text: SearchText {
+                bounds: bounds_of(&words),
+                words,
+            },
         }
     }
 }
@@ -420,33 +404,158 @@ mod tests {
             letters: crate::monogram(name),
             category: None,
             described: false,
-            bounds: [a.0, a.1, b.0, b.1, c.0, c.1],
-            words: run,
+            text: SearchText {
+                bounds: [a.0, a.1, b.0, b.1, c.0, c.1],
+                words: run,
+            },
         }
     }
 
     #[test]
     fn each_field_is_read_on_its_own() {
         let row = row("Text Editor", "edits text files", &["vi"]);
-        assert!(row.has(IN_NAME, " text "));
-        assert!(!row.has(IN_SUMMARY, " editor "));
-        assert!(row.has(IN_SUMMARY, " files "));
-        assert!(row.has(IN_TERMS, " vi "));
-        assert!(!row.has(IN_TERMS, " nothing "));
+        assert!(row.text.has(IN_NAME, " text "));
+        assert!(!row.text.has(IN_SUMMARY, " editor "));
+        assert!(row.text.has(IN_SUMMARY, " files "));
+        assert!(row.text.has(IN_TERMS, " vi "));
+        assert!(!row.text.has(IN_TERMS, " nothing "));
     }
 
     #[test]
     fn a_prefix_finds_a_name_word_but_not_a_summary_word() {
         let row = row("Text Editor", "edits text files", &[]);
-        assert!(row.starts_with_word("edi"));
-        assert!(!row.starts_with_word("file"));
-        assert!(!row.starts_with_word("t"));
+        assert!(row.text.starts_with_word("edi"));
+        assert!(!row.text.starts_with_word("file"));
+        assert!(!row.text.starts_with_word("t"));
     }
 
     #[test]
     fn a_phrase_is_only_a_phrase_when_the_words_are_adjacent() {
         let row = row("Text Editor", "edits text files", &[]);
-        assert!(row.phrase_in_name(" text editor "));
-        assert!(!row.phrase_in_name(" editor text "));
+        assert!(row.text.phrase_in_name(" text editor "));
+        assert!(!row.text.phrase_in_name(" editor text "));
+    }
+}
+
+fn search_text(entry: &ufstore_catalog::AppEntry, package: &str) -> SearchText {
+    let name_words = words(&entry.name);
+    let summary_words = words(&entry.summary);
+    let mut terms: Vec<String> = name_words.clone();
+    terms.extend(summary_words.iter().cloned());
+    terms.extend(words(entry.id.as_str()));
+    terms.extend(words(package));
+    terms.extend(entry.commands.iter().flat_map(|command| words(command)));
+    terms.extend(entry.keywords.iter().flat_map(|keyword| words(keyword)));
+    terms.extend(entry.categories.iter().flat_map(|c| words(c)));
+    terms.sort();
+    terms.dedup();
+
+    let mut run = String::new();
+    let (name_start, name_end) = push_run(&mut run, IN_NAME, &name_words);
+    let (terms_start, terms_end) = push_run(&mut run, IN_TERMS, &terms);
+    let (summary_start, summary_end) = push_run(&mut run, IN_SUMMARY, &summary_words);
+
+    SearchText {
+        bounds: [
+            name_start,
+            name_end,
+            terms_start,
+            terms_end,
+            summary_start,
+            summary_end,
+        ],
+        words: run,
+    }
+}
+
+struct Key {
+    index: usize,
+    category: Option<String>,
+    source: String,
+    text: SearchText,
+}
+
+/// The browser keeps the wire catalogue and builds the folded search fields
+/// only on the first query. Card data lives only for one visible row.
+pub struct Browser {
+    bytes: Vec<u8>,
+    keys: std::cell::OnceCell<Vec<Key>>,
+    browse: Vec<usize>,
+}
+
+impl Browser {
+    pub fn open(bytes: Vec<u8>) -> Result<Self, String> {
+        let view = CatalogView::open(&bytes)?;
+        let browse = (0..view.len())
+            .filter(|&i| view.row_at(i).is_some_and(|row| row.kind.exploriable()))
+            .collect();
+        Ok(Self {
+            bytes,
+            browse,
+            keys: Default::default(),
+        })
+    }
+
+    pub fn matching(&self, query: &crate::search::Query) -> Vec<usize> {
+        if query.is_empty() {
+            return self.browse.clone();
+        }
+        let keys = self.keys.get_or_init(|| {
+            let view = CatalogView::open(&self.bytes).expect("validated immutable catalogue");
+            let priority = Priority::default_order();
+            self.browse
+                .iter()
+                .filter_map(|&index| {
+                    let entry = view.entry_at(index)?;
+                    let offer = entry.preferred(&priority, None)?;
+                    Some(Key {
+                        index,
+                        source: offer.source_key.clone(),
+                        category: entry.categories.first().cloned(),
+                        text: search_text(&entry, &offer.package),
+                    })
+                })
+                .collect()
+        });
+        crate::search::rank(
+            keys.iter().map(|key| {
+                (
+                    key.index,
+                    key.category.as_deref(),
+                    key.source.as_str(),
+                    &key.text,
+                )
+            }),
+            query,
+        )
+        .into_iter()
+        .map(|h| h.row)
+        .collect()
+    }
+
+    pub fn cards(&self, indices: &[usize], root: &str) -> String {
+        let view = CatalogView::open(&self.bytes).expect("validated immutable catalogue");
+        let mut html = String::new();
+        for &index in indices {
+            let Some(entry) = view.entry_at(index) else {
+                continue;
+            };
+            let icon = tile(&entry.name, &entry.icons);
+            let image = icon.html_with_fallback(&crate::monogram(&entry.name));
+            if !html.is_empty() {
+                html.push('\n');
+            }
+            html.push_str(&rows::card_html_at(
+                rows::CardText {
+                    id: entry.id.as_str(),
+                    name: &entry.name,
+                    summary: &entry.summary,
+                    tile: &image,
+                    badge: None,
+                },
+                root,
+            ));
+        }
+        html
     }
 }

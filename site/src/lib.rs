@@ -2,10 +2,9 @@
 
 use std::cell::RefCell;
 
-use shared::index::Rows;
+use shared::index::Browser;
 use shared::locale::Locale;
 use shared::search;
-use ufstore_catalog::CatalogView;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -28,7 +27,7 @@ struct App {
     locale: Locale,
     query: String,
     override_filter: Option<String>,
-    rows: Option<Rows>,
+    rows: Option<Browser>,
     matched: Vec<usize>,
     drawn: usize,
     timer: Option<i32>,
@@ -234,14 +233,7 @@ impl App {
             filter,
             applications_only: true,
         };
-        self.matched = if query.is_empty() {
-            rows.browse(true)
-        } else {
-            search::search(rows, &query)
-                .into_iter()
-                .map(|hit| hit.row)
-                .collect()
-        };
+        self.matched = rows.matching(&query);
         self.drawn = self.manifest.shown.max(1).min(self.matched.len());
         if let Some(list) = self.document.get_element_by_id("results") {
             list.set_inner_html(&self.render(rows, 0..self.drawn));
@@ -249,12 +241,8 @@ impl App {
         self.update_count();
     }
 
-    fn render(&self, rows: &Rows, range: std::ops::Range<usize>) -> String {
-        self.matched[range]
-            .iter()
-            .map(|&index| rows.items[index].card_html_at(&self.manifest.root))
-            .collect::<Vec<_>>()
-            .join("\n")
+    fn render(&self, rows: &Browser, range: std::ops::Range<usize>) -> String {
+        rows.cards(&self.matched[range], &self.manifest.root)
     }
 
     fn update_count(&self) {
@@ -307,14 +295,12 @@ impl App {
     }
 }
 
-async fn load(promise: js_sys::Promise) -> Result<Rows, JsValue> {
+async fn load(promise: js_sys::Promise) -> Result<Browser, JsValue> {
     let response: Response = JsFuture::from(promise).await?.dyn_into()?;
     if !response.ok() {
         return Err(JsValue::from_str("App catalogue request failed"));
     }
     let buffer = JsFuture::from(response.array_buffer()?).await?;
     let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
-    let view =
-        CatalogView::open(&bytes).map_err(|_| JsValue::from_str("Unreadable app catalogue"))?;
-    Ok(Rows::from_view(&view))
+    Browser::open(bytes).map_err(|_| JsValue::from_str("Unreadable app catalogue"))
 }

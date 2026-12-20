@@ -17,7 +17,6 @@ use crate::fold;
 use crate::index::IN_NAME;
 use crate::index::IN_SUMMARY;
 use crate::index::IN_TERMS;
-use crate::index::Row;
 use crate::index::Rows;
 
 /// A match in the name.
@@ -72,13 +71,12 @@ pub fn in_source(source: &str) -> String {
 }
 
 /// Whether a row is the kind the filter asks for.
-fn matches(row: &Row, filter: &str) -> bool {
+fn matches(category: Option<&str>, source: &str, filter: &str) -> bool {
     match filter.split_once(':') {
-        Some(("category", wanted)) => row
-            .category
-            .as_deref()
-            .is_some_and(|have| have.eq_ignore_ascii_case(wanted)),
-        Some(("source", wanted)) => row.source.eq_ignore_ascii_case(wanted),
+        Some(("category", wanted)) => {
+            category.is_some_and(|have| have.eq_ignore_ascii_case(wanted))
+        }
+        Some(("source", wanted)) => source.eq_ignore_ascii_case(wanted),
         // A filter nobody offered is a filter that matches nothing, rather than
         // one that silently shows everything: a typo in a URL should look wrong.
         _ => false,
@@ -98,6 +96,27 @@ pub struct Hit {
 /// of the same data agree and a tie shows the better-ordered row first rather
 /// than whichever the allocator reached.
 pub fn search(rows: &Rows, query: &Query) -> Vec<Hit> {
+    rank(
+        rows.items
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !query.applications_only || r.kind.exploriable())
+            .map(|(i, r)| (i, r.category.as_deref(), r.source.as_str(), &r.text)),
+        query,
+    )
+}
+
+pub(crate) fn rank<'a>(
+    rows: impl Iterator<
+        Item = (
+            usize,
+            Option<&'a str>,
+            &'a str,
+            &'a crate::index::SearchText,
+        ),
+    >,
+    query: &Query,
+) -> Vec<Hit> {
     let typed = typed_words(query.text);
     let phrase = if typed.len() > 1 {
         Some(format!(" {} ", typed.join(" ")))
@@ -109,12 +128,9 @@ pub fn search(rows: &Rows, query: &Query) -> Vec<Hit> {
     let padded: Vec<String> = typed.iter().map(|word| format!(" {word} ")).collect();
 
     let mut hits: Vec<Hit> = Vec::new();
-    for (index, row) in rows.items.iter().enumerate() {
-        if query.applications_only && !row.kind.exploriable() {
-            continue;
-        }
+    for (index, row_category, source, row) in rows {
         if let Some(wanted) = category
-            && !matches(row, wanted)
+            && !matches(row_category, source, wanted)
         {
             continue;
         }
@@ -185,6 +201,7 @@ mod tests {
     use crate::index::IN_NAME;
     use crate::index::IN_SUMMARY;
     use crate::index::IN_TERMS;
+    #[cfg(test)]
     use crate::index::Row;
     use crate::index::push_run;
 

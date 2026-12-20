@@ -1127,6 +1127,38 @@ mod tests {
     }
 
     #[test]
+    fn lazy_browser_matches_static_results_and_cards() {
+        let entries = catalogue(&feeds(), &[], overlay()).unwrap();
+        let bytes = CatalogWriter::new(&entries).build(0);
+        let rows = Rows::from_view(&CatalogView::open(&bytes).unwrap());
+        let browser = shared::index::Browser::open(bytes).unwrap();
+        for text in ["", "firefox", "htop"] {
+            let query = search::Query {
+                text,
+                filter: None,
+                applications_only: true,
+            };
+            let expected = if query.is_empty() {
+                rows.browse(true)
+            } else {
+                search::search(&rows, &query)
+                    .into_iter()
+                    .map(|h| h.row)
+                    .collect()
+            };
+            assert_eq!(browser.matching(&query), expected);
+            assert_eq!(
+                browser.cards(&expected, "/"),
+                expected
+                    .iter()
+                    .map(|&i| rows.items[i].card_html_at("/"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+        }
+    }
+
+    #[test]
     fn the_arguments_are_read_and_the_rest_are_refused() {
         let args = Arguments::parse(
             [
