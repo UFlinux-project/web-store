@@ -373,70 +373,6 @@ fn bounds_of(words: &str) -> [u32; 6] {
     ]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn row(name: &str, summary: &str, extra: &[&str]) -> Row {
-        let name_words = words(name);
-        let summary_words = words(summary);
-        let mut terms: Vec<String> = name_words.clone();
-        terms.extend(summary_words.iter().cloned());
-        terms.extend(extra.iter().flat_map(|text| words(text)));
-        terms.sort();
-        terms.dedup();
-        let mut run = String::new();
-        let a = push_run(&mut run, IN_NAME, &name_words);
-        let b = push_run(&mut run, IN_TERMS, &terms);
-        let c = push_run(&mut run, IN_SUMMARY, &summary_words);
-        Row {
-            id: "pkg.example".into(),
-            name: name.into(),
-            summary: summary.into(),
-            kind: EntryKind::Application,
-            package: "example".into(),
-            origin: "Alpine".into(),
-            source: "apk:main".into(),
-            also: Vec::new(),
-            version: "1.0".into(),
-            download_size: 1024,
-            icon: None,
-            letters: crate::monogram(name),
-            category: None,
-            described: false,
-            text: SearchText {
-                bounds: [a.0, a.1, b.0, b.1, c.0, c.1],
-                words: run,
-            },
-        }
-    }
-
-    #[test]
-    fn each_field_is_read_on_its_own() {
-        let row = row("Text Editor", "edits text files", &["vi"]);
-        assert!(row.text.has(IN_NAME, " text "));
-        assert!(!row.text.has(IN_SUMMARY, " editor "));
-        assert!(row.text.has(IN_SUMMARY, " files "));
-        assert!(row.text.has(IN_TERMS, " vi "));
-        assert!(!row.text.has(IN_TERMS, " nothing "));
-    }
-
-    #[test]
-    fn a_prefix_finds_a_name_word_but_not_a_summary_word() {
-        let row = row("Text Editor", "edits text files", &[]);
-        assert!(row.text.starts_with_word("edi"));
-        assert!(!row.text.starts_with_word("file"));
-        assert!(!row.text.starts_with_word("t"));
-    }
-
-    #[test]
-    fn a_phrase_is_only_a_phrase_when_the_words_are_adjacent() {
-        let row = row("Text Editor", "edits text files", &[]);
-        assert!(row.text.phrase_in_name(" text editor "));
-        assert!(!row.text.phrase_in_name(" editor text "));
-    }
-}
-
 fn search_text(entry: &ufstore_catalog::AppEntry, package: &str) -> SearchText {
     let name_words = words(&entry.name);
     let summary_words = words(&entry.summary);
@@ -557,5 +493,69 @@ impl Browser {
             ));
         }
         html
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(name: &str, summary: &str, extra: &[&str]) -> Row {
+        let name_words = words(name);
+        let summary_words = words(summary);
+        let mut terms: Vec<String> = name_words.clone();
+        terms.extend(summary_words.iter().cloned());
+        terms.extend(extra.iter().flat_map(|text| words(text)));
+        terms.sort();
+        terms.dedup();
+        let mut run = String::new();
+        let a = push_run(&mut run, IN_NAME, &name_words);
+        let b = push_run(&mut run, IN_TERMS, &terms);
+        let c = push_run(&mut run, IN_SUMMARY, &summary_words);
+        Row {
+            id: "pkg.example".into(),
+            name: name.into(),
+            summary: summary.into(),
+            kind: EntryKind::Application,
+            package: "example".into(),
+            origin: "Alpine".into(),
+            source: "apk:main".into(),
+            also: Vec::new(),
+            version: "1.0".into(),
+            download_size: 1024,
+            icon: None,
+            letters: crate::monogram(name),
+            category: None,
+            described: false,
+            text: SearchText {
+                bounds: [a.0, a.1, b.0, b.1, c.0, c.1],
+                words: run,
+            },
+        }
+    }
+
+    #[test]
+    fn each_field_is_read_on_its_own() {
+        let row = row("Text Editor", "edits text files", &["vi"]);
+        assert!(row.text.has(IN_NAME, " text "));
+        assert!(!row.text.has(IN_SUMMARY, " editor "));
+        assert!(row.text.has(IN_SUMMARY, " files "));
+        assert!(row.text.has(IN_TERMS, " vi "));
+        assert!(!row.text.has(IN_TERMS, " nothing "));
+    }
+
+    #[test]
+    fn a_prefix_finds_a_name_word_but_not_a_summary_word() {
+        let row = row("Text Editor", "edits text files", &[]);
+        assert!(row.text.starts_with_word("edi"));
+        assert!(!row.text.starts_with_word("file"));
+        assert!(!row.text.starts_with_word("t"));
+    }
+
+    #[test]
+    fn a_phrase_is_only_a_phrase_when_the_words_are_adjacent() {
+        let row = row("Text Editor", "edits text files", &[]);
+        assert!(row.text.phrase_in_name(" text editor "));
+        assert!(!row.text.phrase_in_name(" editor text "));
     }
 }

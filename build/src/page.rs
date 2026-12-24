@@ -651,9 +651,11 @@ mod tests {
     }
 
     fn hub(picture: Preview) -> BTreeMap<String, Rich> {
-        let mut rich = Rich::default();
-        rich.id = shared::catalogue_key("org.gimp.GIMP");
-        rich.featured_preview = Some(picture);
+        let rich = Rich {
+            id: shared::catalogue_key("org.gimp.GIMP"),
+            featured_preview: Some(picture),
+            ..Default::default()
+        };
         BTreeMap::from([(rich.id.clone(), rich)])
     }
 
